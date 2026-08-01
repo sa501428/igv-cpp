@@ -1,0 +1,134 @@
+#include "igv/readers.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "internal.hpp"
+
+namespace igv {
+namespace {
+
+std::optional<SignalValue> parse_bedgraph_record(std::string_view line) {
+    if (line.empty() || line.front() == '#' || line.starts_with("track") || line.starts_with("browser")) {
+        return std::nullopt;
+    }
+    const auto fields = detail::split(line, '\t');
+    if (fields.size() < 4) {
+        throw Error(ErrorCode::malformed_data, "bedGraph record requires four tab-separated columns");
+    }
+    SignalValue signal{{
+        std::string(fields[0]),
+        detail::parse_integer<std::int64_t>(fields[1], "chromStart"),
+        detail::parse_integer<std::int64_t>(fields[2], "chromEnd")},
+        detail::parse_double(fields[3], "value")};
+    signal.interval.validate();
+    return signal;
+}
+
+class BedGraphReader final : public SignalReader {
+public:
+    explicit BedGraphReader(Resource resource) : resource_(std::move(resource)) {}
+
+    [[nodiscard]] std::vector<SignalValue> get(const GenomicInterval& interval) const override {
+        return detail::query_text_records<decltype(&parse_bedgraph_record), SignalValue>(
+            resource_, interval, &parse_bedgraph_record);
+    }
+
+private:
+    Resource resource_;
+};
+
+std::optional<std::string> directive_value(std::string_view line, std::string_view key) {
+    const std::string token = std::string(key) + "=";
+    const auto position = line.find(token);
+    if (position == std::string_view::npos) return std::nullopt;
+    auto value = line.substr(position + token.size());
+    if (const auto end = value.find_first_of(" \t"); end != std::string_view::npos) value = value.substr(0, end);
+    return std::string(value);
+}
+
+class WigReader final : public SignalReader {
+public:
+    explicit WigReader(Resource resource) : resource_(std::move(resource)) {}
+
+    [[nodiscard]] std::vector<SignalValue> get(const GenomicInterval& interval) const override {
+        interval.validate();
+        auto file = detail::open_hts(resource_);
+        detail::KString line;
+        std::vector<SignalValue> result;
+        enum class Mode { bedgraph, variable, fixed } mode = Mode::bedgraph;
+        std::string contig;
+        std::int64_t span = 1;
+        std::int64_t step = 1;
+        std::int64_t next_start = 0;
+
+        while (hts_getline(file.get(), KS_SEP_LINE, line.get()) >= 0) {
+            const auto value = line.view();
+            if (value.empty() || value.front() == '#' || value.starts_with("track") || value.starts_with("browser")) {
+                continue;
+            }
+            if (value.starts_with("variableStep")) {
+                mode = Mode::variable;
+                const auto chrom = directive_value(value, "chrom");
+                if (!chrom) throw Error(ErrorCode::malformed_data, "variableStep is missing chrom");
+                contig = *chrom;
+                span = directive_value(value, "span")
+                           ? detail::parse_integer<std::int64_t>(*directive_value(value, "span"), "span")
+                           : 1;
+                continue;
+            }
+            if (value.starts_with("fixedStep")) {
+                mode = Mode::fixed;
+                const auto chrom = directive_value(value, "chrom");
+                const auto start = directive_value(value, "start");
+                if (!chrom || !start) throw Error(ErrorCode::malformed_data, "fixedStep is missing chrom or start");
+                contig = *chrom;
+                next_start = detail::parse_integer<std::int64_t>(*start, "start") - 1;
+                step = directive_value(value, "step")
+                           ? detail::parse_integer<std::int64_t>(*directive_value(value, "step"), "step")
+                           : 1;
+                span = directive_value(value, "span")
+                           ? detail::parse_integer<std::int64_t>(*directive_value(value, "span"), "span")
+                           : 1;
+                continue;
+            }
+
+            SignalValue signal;
+            if (mode == Mode::bedgraph) {
+                const auto parsed = parse_bedgraph_record(value);
+                if (!parsed) continue;
+                signal = *parsed;
+            } else if (mode == Mode::variable) {
+                const auto fields = detail::split(value, '\t');
+                if (fields.size() < 2) throw Error(ErrorCode::malformed_data, "variableStep record requires position and value");
+                const auto start = detail::parse_integer<std::int64_t>(fields[0], "position") - 1;
+                signal = {{contig, start, start + span}, detail::parse_double(fields[1], "value")};
+            } else {
+                signal = {{contig, next_start, next_start + span}, detail::parse_double(value, "value")};
+                next_start += step;
+            }
+            if (signal.interval.overlaps(interval)) result.push_back(std::move(signal));
+        }
+        return result;
+    }
+
+private:
+    Resource resource_;
+};
+
+}  // namespace
+
+std::unique_ptr<SignalReader> open_bedgraph(const Resource& resource) {
+    return std::make_unique<BedGraphReader>(resource);
+}
+
+std::unique_ptr<SignalReader> open_wig(const Resource& resource) {
+    return std::make_unique<WigReader>(resource);
+}
+
+}  // namespace igv
+

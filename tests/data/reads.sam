@@ -1,0 +1,4 @@
+@HD	VN:1.6	SO:coordinate
+@SQ	SN:chr1	LN:12
+r1	0	chr1	2	60	4M	*	0	0	CGTA	IIII	NM:i:0
+r2	16	chr1	9	30	3M	*	0	0	ACG	HHH	NM:i:1

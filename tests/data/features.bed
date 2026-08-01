@@ -1,0 +1,5 @@
+track name=features
+chr1	1	5	feature1	42	+	1	5	255,0,0	2	2,1	0,3
+chr1	8	10	feature2	.	-
+chr2	0	2	other
+

@@ -1,0 +1,5 @@
+track type=bedGraph
+chr1	0	3	1.5
+chr1	3	7	2.5
+chr2	0	2	8
+
