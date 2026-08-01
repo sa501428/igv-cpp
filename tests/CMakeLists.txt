@@ -36,6 +36,10 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/igv-main/test/data")
 endif()
 add_test(NAME igv_cpp_tests COMMAND igv_cpp_tests)
 
+add_executable(igv_cpp_oracle conformance/cpp_oracle.cpp)
+target_link_libraries(igv_cpp_oracle PRIVATE igv::igv)
+target_compile_features(igv_cpp_oracle PRIVATE cxx_std_20)
+
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND AND EXISTS "${PROJECT_SOURCE_DIR}/igv-main/test/data")
     add_executable(igv_cpp_remote_tests test_remote.cpp)

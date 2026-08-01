@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "datasets": [
+    {
+      "id": "encode_grch38_compartments_bigwig",
+      "profiles": ["smoke", "long"],
+      "source": "ENCODE",
+      "accession": "ENCFF723TXV",
+      "url": "https://www.encodeproject.org/files/ENCFF723TXV/@@download/ENCFF723TXV.bigWig",
+      "filename": "ENCFF723TXV.bigWig",
+      "format": "bigwig",
+      "assembly": "GRCh38",
+      "size_bytes": 2214515,
+      "md5": "e0bdff57646b7fe61e210c78b27db6b0",
+      "queries": [
+        {"contig": "chr1", "start": 0, "end": 10000000},
+        {"contig": "chr1", "start": 100000000, "end": 110000000},
+        {"contig": "chrX", "start": 0, "end": 10000000}
+      ]
+    },
+    {
+      "id": "encode_grch38_narrowpeak_bigbed",
+      "profiles": ["smoke", "long"],
+      "source": "ENCODE",
+      "accession": "ENCFF360FIN",
+      "url": "https://www.encodeproject.org/files/ENCFF360FIN/@@download/ENCFF360FIN.bigBed",
+      "filename": "ENCFF360FIN.bigBed",
+      "format": "bigbed",
+      "assembly": "GRCh38",
+      "size_bytes": 2783824,
+      "md5": "bf8646d115db02d0b24cdfc46e3d0dff",
+      "queries": [
+        {"contig": "chr1", "start": 0, "end": 25000000},
+        {"contig": "chr7", "start": 50000000, "end": 75000000},
+        {"contig": "chrX", "start": 0, "end": 25000000}
+      ]
+    },
+    {
+      "id": "encode_grch38_narrowpeak_bed",
+      "profiles": ["smoke", "long"],
+      "source": "ENCODE",
+      "accession": "ENCFF705SDK",
+      "url": "https://www.encodeproject.org/files/ENCFF705SDK/@@download/ENCFF705SDK.bed.gz",
+      "filename": "ENCFF705SDK.bed.gz",
+      "format": "narrowpeak",
+      "assembly": "GRCh38",
+      "size_bytes": 1291359,
+      "md5": "a43791b76a5e7c691066758852306425",
+      "queries": [
+        {"contig": "chr1", "start": 0, "end": 25000000},
+        {"contig": "chr19", "start": 0, "end": 58617616}
+      ]
+    },
+    {
+      "id": "encode_mm10_small_bam",
+      "profiles": ["smoke", "long"],
+      "source": "ENCODE",
+      "accession": "ENCFF801MDL",
+      "url": "https://www.encodeproject.org/files/ENCFF801MDL/@@download/ENCFF801MDL.bam",
+      "filename": "ENCFF801MDL.bam",
+      "format": "bam",
+      "assembly": "mm10",
+      "size_bytes": 432086,
+      "md5": "401cb89c7586121d25d1a520d387e43b",
+      "prepare": "samtools_index",
+      "queries": [
+        {"contig": "chr1", "start": 0, "end": 50000000},
+        {"contig": "chrX", "start": 0, "end": 50000000}
+      ]
+    },
+    {
+      "id": "encode_grch38_chip_bigwig_111mb",
+      "profiles": ["long"],
+      "source": "ENCODE",
+      "accession": "ENCFF100PZC",
+      "url": "https://www.encodeproject.org/files/ENCFF100PZC/@@download/ENCFF100PZC.bigWig",
+      "filename": "ENCFF100PZC.bigWig",
+      "format": "bigwig",
+      "assembly": "GRCh38",
+      "size_bytes": 115924090,
+      "md5": "48b5aa0beaecd191fb07c250fce65bf3",
+      "queries": [
+        {"contig": "chr1", "start": 10000000, "end": 11000000},
+        {"contig": "chr7", "start": 50000000, "end": 51000000},
+        {"contig": "chr19", "start": 10000000, "end": 11000000}
+      ]
+    },
+    {
+      "id": "encode_grch38_bam_393mb",
+      "profiles": ["long"],
+      "source": "ENCODE",
+      "accession": "ENCFF080BAM",
+      "url": "https://www.encodeproject.org/files/ENCFF080BAM/@@download/ENCFF080BAM.bam",
+      "filename": "ENCFF080BAM.bam",
+      "format": "bam",
+      "assembly": "GRCh38",
+      "size_bytes": 411848061,
+      "md5": "8ace6457ca42d51ae4ba578c3fc1d38b",
+      "prepare": "samtools_index",
+      "queries": [
+        {"contig": "chr1", "start": 10000000, "end": 11000000},
+        {"contig": "chr7", "start": 50000000, "end": 51000000},
+        {"contig": "chr19", "start": 10000000, "end": 11000000}
+      ]
+    }
+  ]
+}

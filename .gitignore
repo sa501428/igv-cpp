@@ -1,4 +1,5 @@
 /igv-main
 /build*/
 /.cache/
+/conformance-results/
 /.DS_Store

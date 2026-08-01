@@ -1,0 +1,20 @@
+gradle.projectsEvaluated {
+    def project = gradle.rootProject
+    def oracleSource = project.sourceSets.findByName('igvOracle') ?: project.sourceSets.create('igvOracle')
+    oracleSource.java.srcDir(new File(project.rootDir.parentFile, 'tests/conformance/java'))
+    oracleSource.compileClasspath += project.sourceSets.main.output + project.configurations.runtimeClasspath
+    oracleSource.runtimeClasspath += oracleSource.output + oracleSource.compileClasspath
+
+    if (project.tasks.findByName('runIgvOracle') == null) {
+        project.tasks.register('runIgvOracle', JavaExec) {
+            dependsOn oracleSource.classesTaskName
+            classpath = oracleSource.runtimeClasspath
+            mainClass = 'org.igv.ucsc.bb.IgvOracle'
+            doFirst {
+                def argsFile = System.getenv('IGV_ORACLE_ARGS_FILE')
+                if (argsFile == null) throw new GradleException('IGV_ORACLE_ARGS_FILE is required')
+                args = new File(argsFile).readLines('UTF-8')
+            }
+        }
+    }
+}

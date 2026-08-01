@@ -427,12 +427,23 @@ private:
         feature.interval = {name, start, end};
         feature.type = "bigBed";
         const auto columns = detail::split(fields, '\t');
-        if (!columns.empty() && columns[0] != ".") feature.name = std::string(columns[0]);
-        if (columns.size() > 1 && columns[1] != ".") feature.score = detail::parse_double(columns[1], "score");
-        if (columns.size() > 2) feature.strand = parse_strand(columns[2]);
-        if (columns.size() > 3) feature.thick_start = detail::parse_integer<std::int64_t>(columns[3], "thickStart");
-        if (columns.size() > 4) feature.thick_end = detail::parse_integer<std::int64_t>(columns[4], "thickEnd");
-        if (columns.size() > 5) feature.color = std::string(columns[5]);
+        // Only the fields counted as defined BED columns have standard BED
+        // semantics.  For example narrowPeak bigBed files define BED6 and use
+        // column 7 onward for floating-point peak attributes, not thickStart.
+        if (header_.defined_field_count >= 4 && !columns.empty() && columns[0] != ".") {
+            feature.name = std::string(columns[0]);
+        }
+        if (header_.defined_field_count >= 5 && columns.size() > 1 && columns[1] != ".") {
+            feature.score = detail::parse_double(columns[1], "score");
+        }
+        if (header_.defined_field_count >= 6 && columns.size() > 2) feature.strand = parse_strand(columns[2]);
+        if (header_.defined_field_count >= 7 && columns.size() > 3) {
+            feature.thick_start = detail::parse_integer<std::int64_t>(columns[3], "thickStart");
+        }
+        if (header_.defined_field_count >= 8 && columns.size() > 4) {
+            feature.thick_end = detail::parse_integer<std::int64_t>(columns[4], "thickEnd");
+        }
+        if (header_.defined_field_count >= 9 && columns.size() > 5) feature.color = std::string(columns[5]);
         if (header_.defined_field_count >= 12 && columns.size() >= 9) {
             const auto block_count = detail::parse_integer<std::size_t>(columns[6], "blockCount");
             const auto sizes = detail::split(columns[7], ',');

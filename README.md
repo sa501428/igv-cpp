@@ -47,6 +47,8 @@ cmake --install build --prefix /desired/prefix
 
 Set `IGVCPP_BUILD_BENCHMARKS=ON` to build `igv_cpp_query_benchmark`, which measures repeated locus queries against one open reader.
 
+The detailed [testing guide](TESTING.md) covers unit and sanitizer runs, C++ versus IGV Java differential checks, checksum-pinned ENCODE datasets, direct HTTP queries, and comparable repeated-query speed tests.
+
 Consumers can use `find_package(igv-cpp CONFIG REQUIRED)` and link `igv::igv`.
 
 ## Scope
