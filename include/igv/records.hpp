@@ -12,6 +12,12 @@
 
 namespace igv {
 
+template <typename Record>
+struct RecordBatch {
+    std::vector<Record> records;
+    bool truncated = false;
+};
+
 using Attributes = std::map<std::string, std::string, std::less<>>;
 
 struct SequenceInfo {

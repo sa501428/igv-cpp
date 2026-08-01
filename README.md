@@ -2,7 +2,7 @@
 
 `igv-cpp` is a C++20 library for repeatedly querying common genomics files from local storage or public HTTP(S) URLs. It takes its format compatibility target from the IGV Java source in this repository, but contains no visualization or session-state code.
 
-Records and query intervals use zero-based, half-open coordinates. Readers are reusable: opening a BAM, bigWig, or other indexed resource parses and retains its header/index state, while each `get()` call returns records overlapping a different locus.
+Records and query intervals use zero-based, half-open coordinates. Readers are reusable: opening a BAM, bigWig, or other indexed resource parses and retains its header/index state, while each `get()` call returns records overlapping a different locus. Feature, signal, and interaction readers also provide a bounded `read_all(max_records)` operation for consumers that need a whole-resource view; its `RecordBatch::truncated` flag reports when the limit was reached.
 
 ## Implemented formats
 
@@ -11,7 +11,7 @@ Records and query intervals use zero-based, half-open coordinates. Readers are r
 | Reference | FASTA/FAI, BGZF FASTA/FAI/GZI, UCSC 2bit | Native indexes |
 | Alignment | SAM, BAM, CRAM | BAI, CSI, CRAI through HTSlib; safe sequential fallback |
 | Variant | VCF, gVCF, BCF | TBI/CSI through HTSlib; safe sequential fallback |
-| Annotation | BED3–BED12, narrow/broad/gappedPeak, GFF2/GFF3/GTF, genePred/refFlat, PSL/PSLX, PAF, bigBed | TBI/CSI where applicable or native cirTree; safe sequential fallback |
+| Annotation | BED3–BED12, UCSC cytoband, narrow/broad/gappedPeak, GFF2/GFF3/GTF, genePred/refFlat, PSL/PSLX, PAF, bigBed | TBI/CSI where applicable or native cirTree; safe sequential fallback |
 | Signal | Wiggle fixedStep/variableStep, bedGraph, bigWig | TBI/CSI where applicable or native cirTree; safe sequential fallback |
 | Interaction | BEDPE, UCSC interact | Reusable sequential queries preserving both anchors |
 
@@ -30,6 +30,7 @@ auto reader = igv::open_bigwig({
 
 auto first = reader->get({"chr1", 1'000'000, 1'010'000});
 auto second = reader->get({"chr7", 55'000'000, 55'100'000});
+auto overview = reader->read_all(1'000'000);
 ```
 
 For CRAM, set `Resource::reference_uri`. For nonstandard index locations, set `Resource::index_uri`. Public HTTP servers must support byte-range requests for indexed binary access.

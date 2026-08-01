@@ -1,6 +1,7 @@
 #include "igv/format.hpp"
 
 #include <array>
+#include <charconv>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -41,6 +42,7 @@ Format from_name(std::string_view name) {
     if (is(name, "wig") || is(name, "wiggle")) return Format::wig;
     if (is(name, "bw") || is(name, "bigwig")) return Format::bigwig;
     if (is(name, "bb") || is(name, "bigbed")) return Format::bigbed;
+    if (is(name, "cytoband") || is(name, "cytobandideogram")) return Format::cytoband;
     if (is(name, "gff") || is(name, "gff2") || is(name, "gff3") || is(name, "gvf")) return Format::gff;
     if (is(name, "gtf")) return Format::gtf;
     if (is(name, "bedpe")) return Format::bedpe;
@@ -58,6 +60,50 @@ std::uint32_t read_u32(const std::array<unsigned char, 4>& bytes) {
     std::uint32_t value{};
     std::memcpy(&value, bytes.data(), sizeof(value));
     return value;
+}
+
+bool integer(std::string_view value) {
+    std::int64_t parsed{};
+    const auto result = std::from_chars(value.data(), value.data() + value.size(), parsed);
+    return result.ec == std::errc{} && result.ptr == value.data() + value.size();
+}
+
+bool number(std::string_view value) {
+    try {
+        (void)detail::parse_double(value, "value");
+        return true;
+    } catch (const Error&) {
+        return false;
+    }
+}
+
+Format infer_text_format(const Resource& resource) {
+    auto file = detail::open_hts(resource);
+    detail::KString line;
+    while (hts_getline(file.get(), KS_SEP_LINE, line.get()) >= 0) {
+        auto value = line.view();
+        if (value.empty() || value.front() == '#' || value.starts_with("browser")) continue;
+        const auto lowered = detail::lower(std::string(value));
+        if (value.starts_with("track")) {
+            if (lowered.find("bedgraph") != std::string::npos) return Format::bedgraph;
+            if (lowered.find("wiggle") != std::string::npos || lowered.find("type=wig") != std::string::npos) {
+                return Format::wig;
+            }
+            continue;
+        }
+        if (value.starts_with("fixedStep") || value.starts_with("variableStep")) return Format::wig;
+        const auto fields = detail::split_columns(value);
+        if (fields.size() >= 6 && integer(fields[1]) && integer(fields[2]) &&
+            integer(fields[4]) && integer(fields[5])) {
+            return Format::bedpe;
+        }
+        if (fields.size() >= 4 && integer(fields[1]) && integer(fields[2]) && number(fields[3])) {
+            return Format::bedgraph;
+        }
+        if (fields.size() >= 3 && integer(fields[1]) && integer(fields[2])) return Format::bed;
+        return Format::unknown;
+    }
+    return Format::unknown;
 }
 
 }  // namespace
@@ -78,7 +124,7 @@ Format detect_format(const Resource& resource) {
     if (value == 0x888FFC26U || value == 0x26FC8F88U) return Format::bigwig;
     if (value == 0x8789F2EBU || value == 0xEBF28987U) return Format::bigbed;
     if (value == 0x1A412743U || value == 0x4327411AU) return Format::two_bit;
-    return Format::unknown;
+    return infer_text_format(resource);
 }
 
 std::string_view format_name(Format format) noexcept {
@@ -95,6 +141,7 @@ std::string_view format_name(Format format) noexcept {
         case Format::wig: return "Wiggle";
         case Format::bigwig: return "bigWig";
         case Format::bigbed: return "bigBed";
+        case Format::cytoband: return "UCSC cytoband";
         case Format::gff: return "GFF/GVF";
         case Format::gtf: return "GTF";
         case Format::bedpe: return "BEDPE";

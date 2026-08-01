@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <string>
 #include <variant>
@@ -23,12 +24,16 @@ public:
     virtual ~FeatureReader() = default;
     [[nodiscard]] virtual const std::vector<std::string>& header_lines() const noexcept = 0;
     [[nodiscard]] virtual std::vector<Feature> get(const GenomicInterval& interval) const = 0;
+    [[nodiscard]] virtual RecordBatch<Feature> read_all(
+        std::size_t max_records = std::numeric_limits<std::size_t>::max()) const = 0;
 };
 
 class SignalReader {
 public:
     virtual ~SignalReader() = default;
     [[nodiscard]] virtual std::vector<SignalValue> get(const GenomicInterval& interval) const = 0;
+    [[nodiscard]] virtual RecordBatch<SignalValue> read_all(
+        std::size_t max_records = std::numeric_limits<std::size_t>::max()) const = 0;
 };
 
 class AlignmentReader {
@@ -45,6 +50,8 @@ public:
     virtual ~InteractionReader() = default;
     // Returns interactions for which either anchor overlaps the query interval.
     [[nodiscard]] virtual std::vector<Interaction> get(const GenomicInterval& interval) const = 0;
+    [[nodiscard]] virtual RecordBatch<Interaction> read_all(
+        std::size_t max_records = std::numeric_limits<std::size_t>::max()) const = 0;
 };
 
 class VariantReader {
@@ -71,6 +78,7 @@ public:
 [[nodiscard]] std::unique_ptr<SignalReader> open_wig(const Resource& resource);
 [[nodiscard]] std::unique_ptr<SignalReader> open_bigwig(const Resource& resource);
 [[nodiscard]] std::unique_ptr<FeatureReader> open_bigbed(const Resource& resource);
+[[nodiscard]] std::unique_ptr<FeatureReader> open_cytoband(const Resource& resource);
 [[nodiscard]] std::unique_ptr<AlignmentReader> open_alignments(const Resource& resource);
 [[nodiscard]] std::unique_ptr<VariantReader> open_variants(const Resource& resource);
 

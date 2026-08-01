@@ -20,6 +20,7 @@ enum class Format {
     wig,
     bigwig,
     bigbed,
+    cytoband,
     gff,
     gtf,
     bedpe,

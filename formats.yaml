@@ -21,6 +21,7 @@ families:
     - {format: BCF, extensions: [bcf], indexes: [csi], status: implemented}
   annotation:
     - {format: BED, extensions: [bed, bed.gz], indexes: [tbi, csi], status: implemented}
+    - {format: UCSC cytoband, extensions: [cytoBand, cytoBandIdeo], indexes: [], status: implemented}
     - {format: GFF2/GFF3/GVF, extensions: [gff, gff2, gff3, gvf], indexes: [tbi, csi], status: implemented}
     - {format: GTF, extensions: [gtf], indexes: [tbi, csi], status: implemented}
     - {format: bigBed, extensions: [bb, bigBed], indexes: [embedded], status: implemented}

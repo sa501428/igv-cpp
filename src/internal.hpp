@@ -25,6 +25,7 @@
 
 #include "igv/error.hpp"
 #include "igv/interval.hpp"
+#include "igv/records.hpp"
 #include "igv/resource.hpp"
 
 namespace igv::detail {
@@ -89,6 +90,24 @@ private:
         }
         fields.emplace_back(value.substr(begin, end - begin));
         begin = end + 1;
+    }
+    return fields;
+}
+
+// BED-family files are formally tab-delimited, but many tools emit simple
+// whitespace-delimited BED/bedGraph/BEDPE files. Preserve tabs when present so
+// names may contain spaces, and otherwise accept runs of ASCII whitespace.
+[[nodiscard]] inline std::vector<std::string_view> split_columns(std::string_view value) {
+    if (value.find('\t') != std::string_view::npos) return split(value, '\t');
+    std::vector<std::string_view> fields;
+    std::size_t begin = 0;
+    while (begin < value.size()) {
+        while (begin < value.size() && std::isspace(static_cast<unsigned char>(value[begin])) != 0) ++begin;
+        if (begin == value.size()) break;
+        std::size_t end = begin;
+        while (end < value.size() && std::isspace(static_cast<unsigned char>(value[end])) == 0) ++end;
+        fields.emplace_back(value.substr(begin, end - begin));
+        begin = end;
     }
     return fields;
 }
@@ -163,6 +182,27 @@ template <typename Parse, typename Result>
         if (parsed && parsed->interval.overlaps(interval)) results.emplace_back(std::move(*parsed));
     }
     return results;
+}
+
+template <typename Parse, typename Result>
+[[nodiscard]] RecordBatch<Result> read_text_records(
+    const Resource& resource,
+    std::size_t max_records,
+    Parse&& parse_record) {
+    RecordBatch<Result> batch;
+    batch.records.reserve(std::min<std::size_t>(max_records, 4096));
+    auto file = open_hts(resource);
+    KString line;
+    while (hts_getline(file.get(), KS_SEP_LINE, line.get()) >= 0) {
+        auto parsed = parse_record(line.view());
+        if (!parsed) continue;
+        if (batch.records.size() >= max_records) {
+            batch.truncated = true;
+            break;
+        }
+        batch.records.emplace_back(std::move(*parsed));
+    }
+    return batch;
 }
 
 [[nodiscard]] inline std::string lower(std::string value) {

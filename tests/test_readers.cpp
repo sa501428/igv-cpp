@@ -48,6 +48,23 @@ void test_features() {
     CHECK(first[0].name == "feature1");
     CHECK(first[0].blocks.size() == 2);
     CHECK(second.size() == 1);
+    const auto all = bed->read_all();
+    const auto capped = bed->read_all(1);
+    CHECK(all.records.size() == 3);
+    CHECK(!all.truncated);
+    CHECK(capped.records.size() == 1);
+    CHECK(capped.truncated);
+
+    auto inferred = igv::open_reader({path("extension-neutral.tsv")});
+    CHECK(std::holds_alternative<std::unique_ptr<igv::FeatureReader>>(inferred));
+    const auto& inferred_bed = std::get<std::unique_ptr<igv::FeatureReader>>(inferred);
+    CHECK(inferred_bed->read_all().records.size() == 2);
+
+    const auto cytobands = igv::open_cytoband({.uri = path("cytobands.txt"), .format = "cytoband"});
+    const auto all_cytobands = cytobands->read_all();
+    CHECK(all_cytobands.records.size() == 3);
+    CHECK(all_cytobands.records[1].name == "p12");
+    CHECK(all_cytobands.records[1].attributes.at("stain") == "gpos50");
 
     const auto gff = igv::open_gff({path("features.gff3")});
     const auto genes = gff->get({"chr1", 1, 2});
@@ -76,6 +93,7 @@ void test_signals() {
     const auto bedgraph = igv::open_bedgraph({path("signal.bedgraph")});
     CHECK(bedgraph->get({"chr1", 2, 4}).size() == 2);
     CHECK(bedgraph->get({"chr1", 6, 7})[0].value == 2.5);
+    CHECK(bedgraph->read_all().records.size() == 3);
 
     const auto wig = igv::open_wig({path("signal.wig")});
     const auto chr1 = wig->get({"chr1", 0, 10});
@@ -84,6 +102,7 @@ void test_signals() {
     CHECK(chr1[0].interval.start == 1);
     CHECK(chr2.size() == 2);
     CHECK(chr2[1].interval.start == 2);
+    CHECK(wig->read_all().records.size() == 4);
 }
 
 void test_interactions() {
@@ -93,6 +112,11 @@ void test_interactions() {
     CHECK(first_anchor.size() == 1);
     CHECK(second_anchor.size() == 1);
     CHECK(second_anchor[0].name == "link2");
+    CHECK(bedpe->read_all().records.size() == 2);
+
+    const auto colored = igv::open_bedpe({path("interactions-color.bedpe")})->read_all();
+    CHECK(colored.records.size() == 1);
+    CHECK(colored.records[0].attributes.at("color") == "#00ff00");
 
     const auto interact = igv::open_interact({path("interactions.interact")});
     const auto result = interact->get({"chr2", 6, 7});
@@ -152,6 +176,9 @@ void test_big_binary() {
     const auto repeated_signal = bigwig->get({"chr19", 5930726, 5930764});
     CHECK(!signal.empty());
     CHECK(!repeated_signal.empty());
+    const auto signal_overview = bigwig->read_all(1);
+    CHECK(signal_overview.records.size() == 1);
+    CHECK(signal_overview.truncated);
 
     const auto bigbed_path = (std::filesystem::path(IGVCPP_IGV_DATA) / "bed/Unigene.sample.nolong.bigbed").string();
     const auto bigbed = igv::open_bigbed({bigbed_path});
@@ -159,6 +186,9 @@ void test_big_binary() {
     const auto repeated_features = bigbed->get({"chr2", 178711404, 179189620});
     CHECK(!features.empty());
     CHECK(!repeated_features.empty());
+    const auto feature_overview = bigbed->read_all(1);
+    CHECK(feature_overview.records.size() == 1);
+    CHECK(feature_overview.truncated);
 
     const auto extended_path = (std::filesystem::path(IGVCPP_IGV_DATA) / "bb/myBigBed2.bb").string();
     const auto extended = igv::open_bigbed({extended_path});

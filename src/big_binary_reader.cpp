@@ -197,6 +197,46 @@ public:
         return result;
     }
 
+    RecordBatch<SignalValue> signal_all(std::size_t max_records) {
+        std::lock_guard lock(mutex_);
+        RecordBatch<SignalValue> batch;
+        batch.records.reserve(std::min<std::size_t>(max_records, 4096));
+        for (std::uint32_t chrom = 0; chrom < chromosomes_by_id_.size(); ++chrom) {
+            const auto& [name, length] = chromosomes_by_id_[chrom];
+            if (name.empty() || length == 0) continue;
+            const GenomicInterval interval{name, 0, length};
+            for (const auto& item : rtree_items(chrom, interval)) {
+                decode_bigwig_block(block(item), chrom, interval, batch.records);
+                if (batch.records.size() > max_records) {
+                    batch.records.resize(max_records);
+                    batch.truncated = true;
+                    return batch;
+                }
+            }
+        }
+        return batch;
+    }
+
+    RecordBatch<Feature> features_all(std::size_t max_records) {
+        std::lock_guard lock(mutex_);
+        RecordBatch<Feature> batch;
+        batch.records.reserve(std::min<std::size_t>(max_records, 4096));
+        for (std::uint32_t chrom = 0; chrom < chromosomes_by_id_.size(); ++chrom) {
+            const auto& [name, length] = chromosomes_by_id_[chrom];
+            if (name.empty() || length == 0) continue;
+            const GenomicInterval interval{name, 0, length};
+            for (const auto& item : rtree_items(chrom, interval)) {
+                decode_bigbed_block(block(item), chrom, interval, batch.records);
+                if (batch.records.size() > max_records) {
+                    batch.records.resize(max_records);
+                    batch.truncated = true;
+                    return batch;
+                }
+            }
+        }
+        return batch;
+    }
+
 private:
     void read_header() {
         const auto bytes = file_.read(0, 64);
@@ -511,6 +551,9 @@ public:
         interval.validate();
         return file_.signal(interval);
     }
+    RecordBatch<SignalValue> read_all(std::size_t max_records) const override {
+        return file_.signal_all(max_records);
+    }
 private:
     mutable BigBinaryFile file_;
 };
@@ -524,6 +567,9 @@ public:
     std::vector<Feature> get(const GenomicInterval& interval) const override {
         interval.validate();
         return file_.features(interval);
+    }
+    RecordBatch<Feature> read_all(std::size_t max_records) const override {
+        return file_.features_all(max_records);
     }
 private:
     mutable BigBinaryFile file_;

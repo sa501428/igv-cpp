@@ -37,7 +37,7 @@ std::optional<Feature> parse_bed_record(std::string_view line) {
     if (line.empty() || line.front() == '#' || line.starts_with("track") || line.starts_with("browser")) {
         return std::nullopt;
     }
-    const auto fields = detail::split(line, '\t');
+    const auto fields = detail::split_columns(line);
     if (fields.size() < 3) {
         throw Error(ErrorCode::malformed_data, "BED record requires at least three tab-separated columns");
     }
@@ -78,6 +78,30 @@ std::optional<Feature> parse_bed_record(std::string_view line) {
                                     ? std::string(extended_names[index])
                                     : "column" + std::to_string(i + 1);
         feature.attributes.emplace(key, fields[i]);
+    }
+    feature.raw_record = std::string(line);
+    return feature;
+}
+
+std::optional<Feature> parse_cytoband_record(std::string_view line) {
+    if (line.empty() || line.front() == '#' || line.starts_with("track") || line.starts_with("browser")) {
+        return std::nullopt;
+    }
+    const auto fields = detail::split_columns(line);
+    if (fields.size() < 3) {
+        throw Error(ErrorCode::malformed_data, "cytoband record requires at least three columns");
+    }
+    Feature feature;
+    feature.interval = {
+        std::string(fields[0]),
+        detail::parse_integer<std::int64_t>(fields[1], "chromStart"),
+        detail::parse_integer<std::int64_t>(fields[2], "chromEnd")};
+    feature.interval.validate();
+    feature.type = "cytoband";
+    if (fields.size() > 3 && fields[3] != ".") feature.name = std::string(fields[3]);
+    if (fields.size() > 4 && fields[4] != ".") feature.attributes.emplace("stain", fields[4]);
+    for (std::size_t i = 5; i < fields.size(); ++i) {
+        feature.attributes.emplace("column" + std::to_string(i + 1), fields[i]);
     }
     feature.raw_record = std::string(line);
     return feature;
@@ -142,7 +166,7 @@ std::optional<Feature> parse_peak_record(std::string_view line) {
     if (line.empty() || line.front() == '#' || line.starts_with("track") || line.starts_with("browser")) {
         return std::nullopt;
     }
-    const auto fields = detail::split(line, '\t');
+    const auto fields = detail::split_columns(line);
     if (fields.size() >= 15) {
         auto feature = parse_bed_record(line);
         if (feature) feature->type = "gappedPeak";
@@ -292,6 +316,10 @@ public:
         return detail::query_text_records<Parser, Feature>(resource_, interval, Parser{parser_});
     }
 
+    [[nodiscard]] RecordBatch<Feature> read_all(std::size_t max_records) const override {
+        return detail::read_text_records<Parser, Feature>(resource_, max_records, Parser{parser_});
+    }
+
 private:
     Resource resource_;
     Parser parser_;
@@ -302,6 +330,10 @@ private:
 
 std::unique_ptr<FeatureReader> open_bed(const Resource& resource) {
     return std::make_unique<TextFeatureReader>(resource, &parse_bed_record);
+}
+
+std::unique_ptr<FeatureReader> open_cytoband(const Resource& resource) {
+    return std::make_unique<TextFeatureReader>(resource, &parse_cytoband_record);
 }
 
 std::unique_ptr<FeatureReader> open_gff(const Resource& resource) {

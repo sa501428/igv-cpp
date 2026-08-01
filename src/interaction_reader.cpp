@@ -22,7 +22,7 @@ std::optional<Interaction> parse_bedpe(std::string_view line) {
     if (line.empty() || line.front() == '#' || line.starts_with("track") || line.starts_with("browser")) {
         return std::nullopt;
     }
-    const auto fields = detail::split(line, '\t');
+    const auto fields = detail::split_columns(line);
     if (fields.size() < 6) throw Error(ErrorCode::malformed_data, "BEDPE record requires at least six columns");
     Interaction interaction;
     interaction.first = {
@@ -35,7 +35,15 @@ std::optional<Interaction> parse_bedpe(std::string_view line) {
     interaction.second.validate();
     if (fields.size() > 6 && fields[6] != ".") interaction.name = std::string(fields[6]);
     if (fields.size() > 7) interaction.score = score(fields[7]);
-    if (fields.size() > 8) interaction.first_strand = parse_strand(fields[8]);
+    if (fields.size() > 8) {
+        if (fields[8].starts_with("#") || fields[8].find(',') != std::string_view::npos) {
+            // Juicebox-style BEDPE files commonly place an RGB color in column 9
+            // instead of the standard first-anchor strand.
+            interaction.attributes.emplace("color", fields[8]);
+        } else {
+            interaction.first_strand = parse_strand(fields[8]);
+        }
+    }
     if (fields.size() > 9) interaction.second_strand = parse_strand(fields[9]);
     for (std::size_t i = 10; i < fields.size(); ++i) {
         interaction.attributes.emplace("column" + std::to_string(i + 1), fields[i]);
@@ -48,7 +56,7 @@ std::optional<Interaction> parse_interact(std::string_view line) {
     if (line.empty() || line.front() == '#' || line.starts_with("track") || line.starts_with("browser")) {
         return std::nullopt;
     }
-    const auto fields = detail::split(line, '\t');
+    const auto fields = detail::split_columns(line);
     if (fields.size() < 18) throw Error(ErrorCode::malformed_data, "UCSC interact record requires 18 columns");
     Interaction interaction;
     interaction.first = {
@@ -91,6 +99,10 @@ public:
         return result;
     }
 
+    RecordBatch<Interaction> read_all(std::size_t max_records) const override {
+        return detail::read_text_records<Parser, Interaction>(resource_, max_records, Parser{parser_});
+    }
+
 private:
     Resource resource_;
     Parser parser_;
@@ -108,4 +120,3 @@ std::unique_ptr<InteractionReader> open_interact(const Resource& resource) {
 }
 
 }  // namespace igv
-

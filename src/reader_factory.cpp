@@ -32,6 +32,8 @@ AnyReader open_reader(const Resource& resource) {
             return std::unique_ptr<SignalReader>(open_bigwig(resource));
         case Format::bigbed:
             return std::unique_ptr<FeatureReader>(open_bigbed(resource));
+        case Format::cytoband:
+            return std::unique_ptr<FeatureReader>(open_cytoband(resource));
         case Format::bedpe:
             return std::unique_ptr<InteractionReader>(open_bedpe(resource));
         case Format::interact:
@@ -52,4 +54,3 @@ AnyReader open_reader(const Resource& resource) {
 }
 
 }  // namespace igv
-

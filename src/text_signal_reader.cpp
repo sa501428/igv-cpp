@@ -1,6 +1,8 @@
 #include "igv/readers.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -16,7 +18,7 @@ std::optional<SignalValue> parse_bedgraph_record(std::string_view line) {
     if (line.empty() || line.front() == '#' || line.starts_with("track") || line.starts_with("browser")) {
         return std::nullopt;
     }
-    const auto fields = detail::split(line, '\t');
+    const auto fields = detail::split_columns(line);
     if (fields.size() < 4) {
         throw Error(ErrorCode::malformed_data, "bedGraph record requires four tab-separated columns");
     }
@@ -38,6 +40,11 @@ public:
             resource_, interval, &parse_bedgraph_record);
     }
 
+    [[nodiscard]] RecordBatch<SignalValue> read_all(std::size_t max_records) const override {
+        return detail::read_text_records<decltype(&parse_bedgraph_record), SignalValue>(
+            resource_, max_records, &parse_bedgraph_record);
+    }
+
 private:
     Resource resource_;
 };
@@ -56,10 +63,21 @@ public:
     explicit WigReader(Resource resource) : resource_(std::move(resource)) {}
 
     [[nodiscard]] std::vector<SignalValue> get(const GenomicInterval& interval) const override {
-        interval.validate();
+        return read(&interval, std::numeric_limits<std::size_t>::max()).records;
+    }
+
+    [[nodiscard]] RecordBatch<SignalValue> read_all(std::size_t max_records) const override {
+        return read(nullptr, max_records);
+    }
+
+private:
+    [[nodiscard]] RecordBatch<SignalValue> read(
+        const GenomicInterval* interval, std::size_t max_records) const {
+        if (interval != nullptr) interval->validate();
         auto file = detail::open_hts(resource_);
         detail::KString line;
-        std::vector<SignalValue> result;
+        RecordBatch<SignalValue> batch;
+        batch.records.reserve(std::min<std::size_t>(max_records, 4096));
         enum class Mode { bedgraph, variable, fixed } mode = Mode::bedgraph;
         std::string contig;
         std::int64_t span = 1;
@@ -103,7 +121,7 @@ public:
                 if (!parsed) continue;
                 signal = *parsed;
             } else if (mode == Mode::variable) {
-                const auto fields = detail::split(value, '\t');
+                const auto fields = detail::split_columns(value);
                 if (fields.size() < 2) throw Error(ErrorCode::malformed_data, "variableStep record requires position and value");
                 const auto start = detail::parse_integer<std::int64_t>(fields[0], "position") - 1;
                 signal = {{contig, start, start + span}, detail::parse_double(fields[1], "value")};
@@ -111,12 +129,16 @@ public:
                 signal = {{contig, next_start, next_start + span}, detail::parse_double(value, "value")};
                 next_start += step;
             }
-            if (signal.interval.overlaps(interval)) result.push_back(std::move(signal));
+            if (interval != nullptr && !signal.interval.overlaps(*interval)) continue;
+            if (batch.records.size() >= max_records) {
+                batch.truncated = true;
+                break;
+            }
+            batch.records.push_back(std::move(signal));
         }
-        return result;
+        return batch;
     }
 
-private:
     Resource resource_;
 };
 
@@ -131,4 +153,3 @@ std::unique_ptr<SignalReader> open_wig(const Resource& resource) {
 }
 
 }  // namespace igv
-
