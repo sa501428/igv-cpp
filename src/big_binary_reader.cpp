@@ -201,19 +201,28 @@ public:
         std::lock_guard lock(mutex_);
         RecordBatch<SignalValue> batch;
         batch.records.reserve(std::min<std::size_t>(max_records, 4096));
+        std::uint64_t records_seen = 0;
         for (std::uint32_t chrom = 0; chrom < chromosomes_by_id_.size(); ++chrom) {
             const auto& [name, length] = chromosomes_by_id_[chrom];
             if (name.empty() || length == 0) continue;
             const GenomicInterval interval{name, 0, length};
             for (const auto& item : rtree_items(chrom, interval)) {
-                decode_bigwig_block(block(item), chrom, interval, batch.records);
-                if (batch.records.size() > max_records) {
-                    batch.records.resize(max_records);
+                std::vector<SignalValue> decoded;
+                decode_bigwig_block(block(item), chrom, interval, decoded);
+                for (SignalValue& record : decoded) {
+                    ++records_seen;
+                    if (batch.records.size() < max_records) {
+                        batch.records.push_back(std::move(record));
+                        continue;
+                    }
                     batch.truncated = true;
-                    return batch;
+                    if (max_records == 0) continue;
+                    const std::uint64_t slot = reservoir_slot(records_seen);
+                    if (slot < max_records) batch.records[static_cast<std::size_t>(slot)] = std::move(record);
                 }
             }
         }
+        sort_by_genome_position(batch.records);
         return batch;
     }
 
@@ -221,23 +230,57 @@ public:
         std::lock_guard lock(mutex_);
         RecordBatch<Feature> batch;
         batch.records.reserve(std::min<std::size_t>(max_records, 4096));
+        std::uint64_t records_seen = 0;
         for (std::uint32_t chrom = 0; chrom < chromosomes_by_id_.size(); ++chrom) {
             const auto& [name, length] = chromosomes_by_id_[chrom];
             if (name.empty() || length == 0) continue;
             const GenomicInterval interval{name, 0, length};
             for (const auto& item : rtree_items(chrom, interval)) {
-                decode_bigbed_block(block(item), chrom, interval, batch.records);
-                if (batch.records.size() > max_records) {
-                    batch.records.resize(max_records);
+                std::vector<Feature> decoded;
+                decode_bigbed_block(block(item), chrom, interval, decoded);
+                for (Feature& record : decoded) {
+                    ++records_seen;
+                    if (batch.records.size() < max_records) {
+                        batch.records.push_back(std::move(record));
+                        continue;
+                    }
                     batch.truncated = true;
-                    return batch;
+                    if (max_records == 0) continue;
+                    const std::uint64_t slot = reservoir_slot(records_seen);
+                    if (slot < max_records) batch.records[static_cast<std::size_t>(slot)] = std::move(record);
                 }
             }
         }
+        sort_by_genome_position(batch.records);
         return batch;
     }
 
 private:
+    static std::uint64_t reservoir_slot(std::uint64_t records_seen) {
+        // SplitMix64 gives deterministic, well-distributed reservoir choices so
+        // capped overviews cover the complete file instead of a chromosome prefix.
+        std::uint64_t value = records_seen + 0x9e3779b97f4a7c15ULL;
+        value = (value ^ (value >> 30U)) * 0xbf58476d1ce4e5b9ULL;
+        value = (value ^ (value >> 27U)) * 0x94d049bb133111ebULL;
+        value ^= value >> 31U;
+        return value % records_seen;
+    }
+
+    template <typename Record>
+    void sort_by_genome_position(std::vector<Record>& records) const {
+        std::sort(records.begin(), records.end(), [this](const Record& a, const Record& b) {
+            const auto a_id = chromosome_ids_.find(a.interval.contig);
+            const auto b_id = chromosome_ids_.find(b.interval.contig);
+            const std::uint32_t a_chrom = a_id == chromosome_ids_.end()
+                ? std::numeric_limits<std::uint32_t>::max() : a_id->second;
+            const std::uint32_t b_chrom = b_id == chromosome_ids_.end()
+                ? std::numeric_limits<std::uint32_t>::max() : b_id->second;
+            if (a_chrom != b_chrom) return a_chrom < b_chrom;
+            if (a.interval.start != b.interval.start) return a.interval.start < b.interval.start;
+            return a.interval.end < b.interval.end;
+        });
+    }
+
     void read_header() {
         const auto bytes = file_.read(0, 64);
         Cursor little(bytes, ByteOrder::little);

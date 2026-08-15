@@ -55,6 +55,10 @@ void test_features() {
     CHECK(capped.records.size() == 1);
     CHECK(capped.truncated);
 
+    const auto tolerant = igv::open_bed({path("malformed-features.bed")})->read_all();
+    CHECK(tolerant.records.size() == 2);
+    CHECK(tolerant.skipped_records == 1);
+
     auto inferred = igv::open_reader({path("extension-neutral.tsv")});
     CHECK(std::holds_alternative<std::unique_ptr<igv::FeatureReader>>(inferred));
     const auto& inferred_bed = std::get<std::unique_ptr<igv::FeatureReader>>(inferred);

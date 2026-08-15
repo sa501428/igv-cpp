@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -16,6 +17,7 @@ template <typename Record>
 struct RecordBatch {
     std::vector<Record> records;
     bool truncated = false;
+    std::size_t skipped_records = 0;
 };
 
 using Attributes = std::map<std::string, std::string, std::less<>>;

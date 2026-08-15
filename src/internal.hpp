@@ -194,7 +194,14 @@ template <typename Parse, typename Result>
     auto file = open_hts(resource);
     KString line;
     while (hts_getline(file.get(), KS_SEP_LINE, line.get()) >= 0) {
-        auto parsed = parse_record(line.view());
+        std::optional<Result> parsed;
+        try {
+            parsed = parse_record(line.view());
+        } catch (const Error& error) {
+            if (error.code() != ErrorCode::malformed_data) throw;
+            ++batch.skipped_records;
+            continue;
+        }
         if (!parsed) continue;
         if (batch.records.size() >= max_records) {
             batch.truncated = true;
