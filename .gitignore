@@ -3,3 +3,4 @@
 /.cache/
 /conformance-results/
 /.DS_Store
+tests/.DS_Store
