@@ -58,6 +58,19 @@ std::optional<std::string> directive_value(std::string_view line, std::string_vi
     return std::string(value);
 }
 
+std::int64_t positive_wig_integer(std::string_view value, std::string_view field) {
+    const auto parsed = detail::parse_integer<std::int64_t>(value, field);
+    if (parsed <= 0) throw Error(ErrorCode::malformed_data, "WIG " + std::string(field) + " must be positive");
+    return parsed;
+}
+
+std::int64_t wig_sum(std::int64_t start, std::int64_t delta) {
+    if (delta > std::numeric_limits<std::int64_t>::max() - start) {
+        throw Error(ErrorCode::malformed_data, "WIG coordinate overflow");
+    }
+    return start + delta;
+}
+
 class WigReader final : public SignalReader {
 public:
     explicit WigReader(Resource resource) : resource_(std::move(resource)) {}
@@ -84,7 +97,7 @@ private:
         std::int64_t step = 1;
         std::int64_t next_start = 0;
 
-        while (hts_getline(file.get(), KS_SEP_LINE, line.get()) >= 0) {
+        while (detail::next_text_line(file.get(), line)) {
             const auto value = line.view();
             if (value.empty() || value.front() == '#' || value.starts_with("track") || value.starts_with("browser")) {
                 continue;
@@ -95,7 +108,7 @@ private:
                 if (!chrom) throw Error(ErrorCode::malformed_data, "variableStep is missing chrom");
                 contig = *chrom;
                 span = directive_value(value, "span")
-                           ? detail::parse_integer<std::int64_t>(*directive_value(value, "span"), "span")
+                           ? positive_wig_integer(*directive_value(value, "span"), "span")
                            : 1;
                 continue;
             }
@@ -105,12 +118,12 @@ private:
                 const auto start = directive_value(value, "start");
                 if (!chrom || !start) throw Error(ErrorCode::malformed_data, "fixedStep is missing chrom or start");
                 contig = *chrom;
-                next_start = detail::parse_integer<std::int64_t>(*start, "start") - 1;
+                next_start = positive_wig_integer(*start, "start") - 1;
                 step = directive_value(value, "step")
-                           ? detail::parse_integer<std::int64_t>(*directive_value(value, "step"), "step")
+                           ? positive_wig_integer(*directive_value(value, "step"), "step")
                            : 1;
                 span = directive_value(value, "span")
-                           ? detail::parse_integer<std::int64_t>(*directive_value(value, "span"), "span")
+                           ? positive_wig_integer(*directive_value(value, "span"), "span")
                            : 1;
                 continue;
             }
@@ -123,11 +136,11 @@ private:
             } else if (mode == Mode::variable) {
                 const auto fields = detail::split_columns(value);
                 if (fields.size() < 2) throw Error(ErrorCode::malformed_data, "variableStep record requires position and value");
-                const auto start = detail::parse_integer<std::int64_t>(fields[0], "position") - 1;
-                signal = {{contig, start, start + span}, detail::parse_double(fields[1], "value")};
+                const auto start = positive_wig_integer(fields[0], "position") - 1;
+                signal = {{contig, start, wig_sum(start, span)}, detail::parse_double(fields[1], "value")};
             } else {
-                signal = {{contig, next_start, next_start + span}, detail::parse_double(value, "value")};
-                next_start += step;
+                signal = {{contig, next_start, wig_sum(next_start, span)}, detail::parse_double(value, "value")};
+                next_start = wig_sum(next_start, step);
             }
             if (interval != nullptr && !signal.interval.overlaps(*interval)) continue;
             if (batch.records.size() >= max_records) {

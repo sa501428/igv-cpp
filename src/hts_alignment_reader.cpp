@@ -131,6 +131,7 @@ public:
 
     [[nodiscard]] std::vector<Alignment> get(const GenomicInterval& interval) const override {
         interval.validate();
+        if (interval.start == interval.end) return {};
         std::lock_guard lock(mutex_);
         if (index_) return indexed_query(interval);
         return scan_query(interval);
@@ -144,7 +145,7 @@ private:
         detail::HtsIteratorPtr iterator(sam_itr_queryi(index_.get(), tid, interval.start, interval.end));
         if (!iterator) return results;
         std::unique_ptr<bam1_t, BamRecordDeleter> record(bam_init1());
-        while (sam_itr_next(file_.get(), iterator.get(), record.get()) >= 0) {
+        while (detail::record_read_succeeded(sam_itr_next(file_.get(), iterator.get(), record.get()))) {
             results.push_back(convert_alignment(header_.get(), record.get()));
         }
         return results;
@@ -157,7 +158,7 @@ private:
         if (!header) throw Error(ErrorCode::malformed_data, "could not read alignment header: " + resource_.uri);
         std::unique_ptr<bam1_t, BamRecordDeleter> record(bam_init1());
         std::vector<Alignment> results;
-        while (sam_read1(file.get(), header.get(), record.get()) >= 0) {
+        while (detail::record_read_succeeded(sam_read1(file.get(), header.get(), record.get()))) {
             if (record->core.tid < 0) continue;
             const char* contig = sam_hdr_tid2name(header.get(), record->core.tid);
             const auto start = record->core.pos;

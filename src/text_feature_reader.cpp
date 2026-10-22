@@ -16,7 +16,7 @@ std::vector<std::string> read_header_lines(const Resource& resource) {
     auto file = detail::open_hts(resource);
     detail::KString line;
     std::vector<std::string> headers;
-    while (hts_getline(file.get(), KS_SEP_LINE, line.get()) >= 0) {
+    while (detail::next_text_line(file.get(), line)) {
         const auto value = line.view();
         if (value.empty()) continue;
         if (value.front() == '#' || value.starts_with("track") || value.starts_with("browser")) {

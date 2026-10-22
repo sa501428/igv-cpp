@@ -24,7 +24,8 @@ struct GenomicInterval {
     }
 
     [[nodiscard]] bool overlaps(const GenomicInterval& other) const noexcept {
-        return contig == other.contig && start < other.end && other.start < end;
+        return start < end && other.start < other.end &&
+               contig == other.contig && start < other.end && other.start < end;
     }
 };
 

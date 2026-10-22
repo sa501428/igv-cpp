@@ -90,7 +90,7 @@ public:
         auto file = detail::open_hts(resource_);
         detail::KString line;
         std::vector<Interaction> result;
-        while (hts_getline(file.get(), KS_SEP_LINE, line.get()) >= 0) {
+        while (detail::next_text_line(file.get(), line)) {
             auto interaction = parser_(line.view());
             if (interaction && (interaction->first.overlaps(interval) || interaction->second.overlaps(interval))) {
                 result.push_back(std::move(*interaction));

@@ -1,5 +1,6 @@
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 
@@ -107,6 +108,67 @@ void test_signals() {
     CHECK(chr2.size() == 2);
     CHECK(chr2[1].interval.start == 2);
     CHECK(wig->read_all().records.size() == 4);
+}
+
+void test_review_regressions() {
+    const igv::GenomicInterval full{"chr1", 0, 10}, empty{"chr1", 3, 3};
+    CHECK(!empty.overlaps(full));
+    CHECK(!full.overlaps(empty));
+    CHECK(igv::open_bed({path("features.bed")})->get(empty).empty());
+    CHECK(igv::open_bedgraph({path("signal.bedgraph")})->get(empty).empty());
+    CHECK(igv::open_wig({path("signal.wig")})->get(empty).empty());
+    CHECK(igv::open_alignments({path("reads.sam")})->get(empty).empty());
+    CHECK(igv::open_variants({path("variants.vcf")})->get(empty).empty());
+    CHECK(igv::open_bedpe({path("interactions.bedpe")})->get(empty).empty());
+#ifdef IGVCPP_GENERATED_DATA
+    const auto bam_path = (std::filesystem::path(IGVCPP_GENERATED_DATA) / "reads.bam").string();
+    CHECK(igv::open_alignments({bam_path})->get(empty).empty());
+#endif
+
+    const auto dir = std::filesystem::temp_directory_path() / "igv-cpp-review-regressions";
+    std::filesystem::create_directories(dir);
+    const auto wig_path = (dir / "invalid.wig").string();
+    for (const std::string input : {
+             "fixedStep chrom=chr1 start=0 step=1\n1\n",
+             "fixedStep chrom=chr1 start=1 step=0\n1\n",
+             "variableStep chrom=chr1 span=-1\n2 1\n",
+             "variableStep chrom=chr1\n-9223372036854775808 1\n",
+             "variableStep chrom=chr1 span=2\n9223372036854775807 1\n"}) {
+        { std::ofstream file(wig_path); file << input; }
+        bool rejected = false;
+        try { (void)igv::open_wig({wig_path})->read_all(); }
+        catch (const igv::Error& error) { rejected = error.code() == igv::ErrorCode::malformed_data; }
+        CHECK(rejected);
+    }
+    const auto bg_path = (dir / "empty.bedgraph").string();
+    { std::ofstream file(bg_path); file << "chr1\t0\t10\t\nchr1\t10\t20\t2\n"; }
+    const auto batch = igv::open_bedgraph({bg_path})->read_all();
+    CHECK(batch.records.size() == 1);
+    CHECK(batch.skipped_records == 1);
+
+    const auto vcf_path = (dir / "prefix.vcf").string();
+    {
+        std::ofstream file(vcf_path);
+        file << "##fileformat=VCFv4.2\n##contig=<ID=chr10,length=100>\n"
+             << "##contig=<ID=chr1,length=20>\n"
+             << "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n";
+    }
+    const auto variants = igv::open_variants({vcf_path});
+    CHECK(variants->sequences().size() == 2);
+    CHECK(variants->sequences()[1].name == "chr1");
+    CHECK(variants->sequences()[1].length == 20);
+
+    const auto sam_path = (dir / "malformed.sam").string();
+    {
+        std::ifstream source(path("reads.sam"));
+        std::ofstream file(sam_path);
+        file << source.rdbuf() << "broken\trecord\n";
+    }
+    bool rejected_alignment = false;
+    try { (void)igv::open_alignments({sam_path})->get(full); }
+    catch (const igv::Error& error) { rejected_alignment = error.code() == igv::ErrorCode::malformed_data; }
+    CHECK(rejected_alignment);
+    std::filesystem::remove_all(dir);
 }
 
 void test_interactions() {
@@ -218,6 +280,7 @@ void test_twobit() {
 
 int main() {
     try {
+        test_review_regressions();
         test_assemblies();
         test_fasta();
         test_features();

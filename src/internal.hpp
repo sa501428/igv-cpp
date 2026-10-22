@@ -67,6 +67,17 @@ private:
     kstring_t value_{0, 0, nullptr};
 };
 
+[[nodiscard]] inline bool next_text_line(htsFile* file, KString& line) {
+    const int status = hts_getline(file, KS_SEP_LINE, line.get());
+    if (status < -1) throw Error(ErrorCode::io_error, "failed reading text resource");
+    return status >= 0;
+}
+
+[[nodiscard]] inline bool record_read_succeeded(int status) {
+    if (status < -1) throw Error(ErrorCode::malformed_data, "failed reading alignment or variant record");
+    return status >= 0;
+}
+
 [[nodiscard]] inline HtsFilePtr open_hts(const Resource& resource, const char* mode = "r") {
     if (!resource.http_headers.empty()) {
         throw Error(ErrorCode::unsupported_format,
@@ -140,7 +151,7 @@ template <typename Integer>
     char* end = nullptr;
     errno = 0;
     const double parsed = std::strtod(copy.c_str(), &end);
-    if (errno != 0 || end != copy.c_str() + copy.size()) {
+    if (errno != 0 || end == copy.c_str() || end != copy.c_str() + copy.size()) {
         throw Error(ErrorCode::malformed_data,
                     "invalid number in " + std::string(field_name) + ": " + copy);
     }
@@ -170,14 +181,16 @@ template <typename Parse, typename Result>
         if (tid < 0) return results;
         HtsIteratorPtr iterator(tbx_itr_queryi(tabix.get(), tid, interval.start, interval.end));
         if (!iterator) return results;
-        while (tbx_itr_next(file.get(), tabix.get(), iterator.get(), line.get()) >= 0) {
+        int status;
+        while ((status = tbx_itr_next(file.get(), tabix.get(), iterator.get(), line.get())) >= 0) {
             auto parsed = parse_record(line.view());
             if (parsed && parsed->interval.overlaps(interval)) results.emplace_back(std::move(*parsed));
         }
+        if (status < -1) throw Error(ErrorCode::io_error, "failed reading indexed text resource");
         return results;
     }
 
-    while (hts_getline(file.get(), KS_SEP_LINE, line.get()) >= 0) {
+    while (next_text_line(file.get(), line)) {
         auto parsed = parse_record(line.view());
         if (parsed && parsed->interval.overlaps(interval)) results.emplace_back(std::move(*parsed));
     }
@@ -193,7 +206,7 @@ template <typename Parse, typename Result>
     batch.records.reserve(std::min<std::size_t>(max_records, 4096));
     auto file = open_hts(resource);
     KString line;
-    while (hts_getline(file.get(), KS_SEP_LINE, line.get()) >= 0) {
+    while (next_text_line(file.get(), line)) {
         std::optional<Result> parsed;
         try {
             parsed = parse_record(line.view());

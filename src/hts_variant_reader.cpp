@@ -90,7 +90,12 @@ Variant parse_vcf_record(std::string_view line, const std::vector<std::string>& 
 
 std::optional<std::int64_t> contig_length(std::string_view header, std::string_view contig) {
     const std::string prefix = "##contig=<ID=" + std::string(contig);
-    const auto begin = header.find(prefix);
+    auto begin = header.find(prefix);
+    while (begin != std::string_view::npos) {
+        const auto after = begin + prefix.size();
+        if (after < header.size() && (header[after] == ',' || header[after] == '>')) break;
+        begin = header.find(prefix, after);
+    }
     if (begin == std::string_view::npos) return std::nullopt;
     const auto line_end = header.find('\n', begin);
     const auto line = header.substr(begin, line_end - begin);
@@ -180,9 +185,9 @@ private:
             if (tid < 0) return results;
             detail::HtsIteratorPtr iterator(bcf_itr_queryi(index.get(), tid, interval.start, interval.end));
             if (!iterator) return results;
-            while (bcf_itr_next(file.get(), iterator.get(), record.get()) >= 0) append_record();
+            while (detail::record_read_succeeded(bcf_itr_next(file.get(), iterator.get(), record.get()))) append_record();
         } else {
-            while (bcf_read(file.get(), header.get(), record.get()) == 0) append_record();
+            while (detail::record_read_succeeded(bcf_read(file.get(), header.get(), record.get()))) append_record();
         }
         return results;
     }

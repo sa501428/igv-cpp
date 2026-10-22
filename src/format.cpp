@@ -80,7 +80,7 @@ bool number(std::string_view value) {
 Format infer_text_format(const Resource& resource) {
     auto file = detail::open_hts(resource);
     detail::KString line;
-    while (hts_getline(file.get(), KS_SEP_LINE, line.get()) >= 0) {
+    while (detail::next_text_line(file.get(), line)) {
         auto value = line.view();
         if (value.empty() || value.front() == '#' || value.starts_with("browser")) continue;
         const auto lowered = detail::lower(std::string(value));
