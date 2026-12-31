@@ -9,6 +9,7 @@
 #include <htslib/faidx.h>
 
 #include "igv/error.hpp"
+#include "internal.hpp"
 
 namespace igv {
 namespace {
@@ -22,6 +23,12 @@ struct FaidxDeleter {
 class FastaReader final : public ReferenceReader {
 public:
     explicit FastaReader(Resource resource) : resource_(std::move(resource)) {
+        if (resource_.remote() && !resource_.http_headers.empty()) {
+            // htslib's FASTA reader opens the file by name, so it cannot send
+            // headers. 2bit references support them.
+            throw Error(ErrorCode::unsupported_format,
+                        "custom HTTP headers are not supported for FASTA references; use 2bit or a signed URL");
+        }
         const char* index = resource_.index_uri ? resource_.index_uri->c_str() : nullptr;
         const int flags = resource_.remote() ? 0 : FAI_CREATE;
         index_.reset(fai_load3(resource_.uri.c_str(), index, nullptr, flags));
@@ -36,6 +43,9 @@ public:
             const char* name = faidx_iseq(index_.get(), i);
             if (name != nullptr) sequences_.push_back({name, faidx_seq_len64(index_.get(), name)});
         }
+        std::vector<std::string> names;
+        for (const auto& sequence : sequences_) names.push_back(sequence.name);
+        resolver_ = detail::ContigResolver(names, resource_);
     }
 
     [[nodiscard]] const std::vector<SequenceInfo>& sequences() const noexcept override {
@@ -45,10 +55,12 @@ public:
     [[nodiscard]] std::string get(const GenomicInterval& interval) const override {
         interval.validate();
         if (interval.start == interval.end) return {};
+        const auto name = resolver_.resolve(interval.contig);
+        if (!name) throw Error(ErrorCode::not_found, "sequence not found in FASTA: " + interval.contig);
         std::lock_guard lock(mutex_);
         hts_pos_t length = 0;
         std::unique_ptr<char, decltype(&std::free)> sequence(
-            faidx_fetch_seq64(index_.get(), interval.contig.c_str(), interval.start, interval.end - 1, &length),
+            faidx_fetch_seq64(index_.get(), name->c_str(), interval.start, interval.end - 1, &length),
             &std::free);
         if (!sequence || length < 0) {
             throw Error(ErrorCode::not_found,
@@ -61,6 +73,7 @@ private:
     Resource resource_;
     std::unique_ptr<faidx_t, FaidxDeleter> index_;
     std::vector<SequenceInfo> sequences_;
+    detail::ContigResolver resolver_;
     mutable std::mutex mutex_;
 };
 

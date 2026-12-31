@@ -1,0 +1,3 @@
+chr	start	end	sample	type
+chr1	99	100	S1	Missense
+chr1	200	200	S2	Nonsense

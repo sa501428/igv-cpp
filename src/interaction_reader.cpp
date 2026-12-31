@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-#include "internal.hpp"
+#include "sources.hpp"
 
 namespace igv {
 namespace {
@@ -82,21 +82,13 @@ std::optional<Interaction> parse_interact(std::string_view line) {
 
 class TextInteractionReader final : public InteractionReader {
 public:
+    // Tabix indexes a BEDPE file by its first anchor only, so it cannot find
+    // interactions by their second anchor; these files are always held in memory.
     TextInteractionReader(Resource resource, Parser parser)
-        : resource_(std::move(resource)), parser_(parser) {}
+        : resource_(std::move(resource)), parser_(parser), source_(resource_, parser_, false) {}
 
     std::vector<Interaction> get(const GenomicInterval& interval) const override {
-        interval.validate();
-        auto file = detail::open_hts(resource_);
-        detail::KString line;
-        std::vector<Interaction> result;
-        while (detail::next_text_line(file.get(), line)) {
-            auto interaction = parser_(line.view());
-            if (interaction && (interaction->first.overlaps(interval) || interaction->second.overlaps(interval))) {
-                result.push_back(std::move(*interaction));
-            }
-        }
-        return result;
+        return source_.query(interval);
     }
 
     RecordBatch<Interaction> read_all(std::size_t max_records) const override {
@@ -106,6 +98,7 @@ public:
 private:
     Resource resource_;
     Parser parser_;
+    detail::TextSource<Interaction> source_;
 };
 
 }  // namespace

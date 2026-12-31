@@ -25,6 +25,14 @@ cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
 
+This runs three test programs:
+
+- `igv_cpp_tests`: the original unit and fixture tests.
+- `igv_cpp_extended_tests`: reader state and in-memory caching, tabix BED and bedGraph files built during the test, contig-name matching and `contig_aliases` for every reader, alignment tag decoding (checked against SAM text parsing of `tests/data/tags.sam`), alignment and variant options, BCF conversion checked against the same file as VCF, signal summaries (bigWig zoom levels checked against raw data and against IGV Java's expected values), GFF transcript combining, and the formats added beyond IGV's core set.
+- `igv_cpp_remote_tests`: serves the fixtures from a local HTTP server with range support. Paths under `/auth/` return 403 unless the request carries the test header, which checks that `Resource::http_headers` reaches the server for BED, VCF, tabix VCF, SAM, BAM, 2bit, bigWig, and format detection, and that FASTA with headers is refused. It is registered only when Python 3 and `igv-main/test/data` are found.
+
+The bigWig, bigBed, and 2bit tests read a few files from IGV Java's `test/data`. They look for them in `igv-main/` at the top of this checkout, which can be a symlink to an IGV Java checkout; CI fetches them from a pinned commit instead. Without that folder, the tests that need it are left out of the build.
+
 Sanitizer build:
 
 ```bash

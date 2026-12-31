@@ -47,6 +47,27 @@ struct SignalValue {
     double value{};
 };
 
+// Summary of the values over a region. For signal it describes the signal
+// value; for features it describes feature depth (how many features cover
+// each base). Values come from the file's precomputed zoom levels when the
+// region is large, so covered_bases can be fractional there: a zoom record
+// that straddles a bin boundary is split between bins by overlap.
+struct SignalStatistics {
+    double covered_bases{};
+    double minimum{};
+    double maximum{};
+    double sum{};
+    double sum_squares{};
+
+    [[nodiscard]] bool empty() const noexcept { return covered_bases <= 0; }
+    [[nodiscard]] double mean() const noexcept { return empty() ? 0.0 : sum / covered_bases; }
+};
+
+struct SignalBin {
+    GenomicInterval interval;
+    SignalStatistics statistics;
+};
+
 struct Interaction {
     GenomicInterval first;
     GenomicInterval second;

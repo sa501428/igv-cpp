@@ -1,0 +1,24 @@
+##fileformat=VCFv4.3
+##contig=<ID=chr1,length=100000>
+##INFO=<ID=DP,Number=1,Type=Integer,Description="Depth">
+##INFO=<ID=AF,Number=A,Type=Float,Description="Allele frequency">
+##INFO=<ID=DB,Number=0,Type=Flag,Description="dbSNP">
+##INFO=<ID=ANN,Number=.,Type=String,Description="Annotation">
+##INFO=<ID=SVTYPE,Number=1,Type=String,Description="SV type">
+##INFO=<ID=SVLEN,Number=.,Type=Integer,Description="SV length">
+##INFO=<ID=END,Number=1,Type=Integer,Description="End">
+##FILTER=<ID=q10,Description="Low quality">
+##FILTER=<ID=s50,Description="Few samples">
+##ALT=<ID=DEL,Description="Deletion">
+##ALT=<ID=INS,Description="Insertion">
+##ALT=<ID=DUP,Description="Duplication">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allele depths">
+##FORMAT=<ID=XQ,Number=1,Type=Float,Description="Example float">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	s1	s2	s3
+chr1	100	rs1	A	G,T	29.7	PASS	DP=40;AF=0.25,0.125;DB;ANN=a|b	GT:DP:AD:XQ	0/1:20:10,8,2:35.5	1|2:15:2,6,7:.	./.:.:.:.
+chr1	200	.	C	CT	.	q10;s50	DP=3	GT:DP	1/1:3	0/0:7	.
+chr1	1000	sv1	N	<DEL>	50	PASS	SVTYPE=DEL;SVLEN=-500	GT	0/1	0/0	0/0
+chr1	3000	sv2	N	<INS>	50	PASS	SVTYPE=INS;SVLEN=300	GT	0/1	0/0	0/0
+chr1	5000	sv3	N	<DUP>	50	PASS	SVTYPE=DUP;END=5800;SVLEN=800	GT	0/1	0/0	0/0

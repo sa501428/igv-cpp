@@ -54,6 +54,9 @@ jobs:
             /test/data/wig/test_fixedStep.bigwig
             /test/data/bed/Unigene.sample.nolong.bigbed
             /test/data/bb/myBigBed2.bb
+            /test/data/bb/bigEndian.bw
+            /test/data/bb/sharedZoomBlock.bw
+            /test/data/bb/ENCFF000ARZ.chr1.bw
             /test/data/twobit/foo.2bit
 
       - name: Install dependencies (Linux)

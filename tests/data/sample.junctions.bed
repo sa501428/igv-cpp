@@ -1,0 +1,2 @@
+track name=junctions description="TopHat junctions"
+chr1	100	400	JUNC00000001	12	+	100	400	255,0,0	2	50,60	0,240

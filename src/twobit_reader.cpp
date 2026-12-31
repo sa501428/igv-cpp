@@ -23,6 +23,7 @@
 #include <htslib/hfile.h>
 
 #include "igv/error.hpp"
+#include "internal.hpp"
 
 namespace igv {
 namespace {
@@ -62,12 +63,11 @@ struct SequenceRecord {
 class TwoBitReader final : public ReferenceReader {
 public:
     explicit TwoBitReader(Resource resource) : resource_(std::move(resource)) {
-        if (!resource_.http_headers.empty()) {
-            throw Error(ErrorCode::unsupported_format, "custom headers are not supported for 2bit resources");
-        }
-        file_.reset(hopen(resource_.uri.c_str(), "r"));
-        if (!file_) throw Error(ErrorCode::io_error, "could not open 2bit resource: " + resource_.uri);
+        file_.reset(detail::open_hfile(resource_).release());
         load_index();
+        std::vector<std::string> names;
+        for (const auto& sequence : sequences_) names.push_back(sequence.name);
+        resolver_ = detail::ContigResolver(names, resource_);
     }
 
     [[nodiscard]] const std::vector<SequenceInfo>& sequences() const noexcept override { return sequences_; }
@@ -75,13 +75,8 @@ public:
     [[nodiscard]] std::string get(const GenomicInterval& interval) const override {
         interval.validate();
         std::lock_guard lock(mutex_);
-        auto found = records_.find(interval.contig);
-        if (found == records_.end()) {
-            const auto alias = interval.contig.starts_with("chr")
-                                   ? interval.contig.substr(3)
-                                   : "chr" + interval.contig;
-            found = records_.find(alias);
-        }
+        const auto name = resolver_.resolve(interval.contig);
+        auto found = name ? records_.find(*name) : records_.end();
         if (found == records_.end()) {
             throw Error(ErrorCode::not_found, "sequence not found in 2bit resource: " + interval.contig);
         }
@@ -212,6 +207,7 @@ private:
     ByteOrder order_{ByteOrder::little};
     std::vector<SequenceInfo> sequences_;
     mutable std::map<std::string, SequenceRecord, std::less<>> records_;
+    detail::ContigResolver resolver_;
     mutable std::mutex mutex_;
 };
 

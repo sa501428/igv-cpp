@@ -18,11 +18,15 @@ add_library(igv_cpp
     src/assembly.cpp
     src/big_binary_reader.cpp
     src/fasta_reader.cpp
+    src/extra_feature_readers.cpp
     src/format.cpp
+    src/gff_transcripts.cpp
     src/hts_alignment_reader.cpp
     src/hts_variant_reader.cpp
+    src/io.cpp
     src/interaction_reader.cpp
     src/reader_factory.cpp
+    src/summaries.cpp
     src/text_feature_reader.cpp
     src/text_signal_reader.cpp
     src/twobit_reader.cpp

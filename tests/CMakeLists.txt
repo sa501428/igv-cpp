@@ -36,6 +36,20 @@ if(EXISTS "${PROJECT_SOURCE_DIR}/igv-main/test/data")
 endif()
 add_test(NAME igv_cpp_tests COMMAND igv_cpp_tests)
 
+add_executable(igv_cpp_extended_tests test_extended.cpp)
+# The extended tests build bgzipped, tabix-indexed, and BCF fixtures with htslib.
+target_link_libraries(igv_cpp_extended_tests PRIVATE igv::igv PkgConfig::HTSLIB)
+target_compile_features(igv_cpp_extended_tests PRIVATE cxx_std_20)
+target_compile_definitions(igv_cpp_extended_tests PRIVATE IGVCPP_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
+if(TARGET igv_cpp_test_indexes)
+    add_dependencies(igv_cpp_extended_tests igv_cpp_test_indexes)
+    target_compile_definitions(igv_cpp_extended_tests PRIVATE IGVCPP_GENERATED_DATA="${GENERATED_DIR}")
+endif()
+if(EXISTS "${PROJECT_SOURCE_DIR}/igv-main/test/data")
+    target_compile_definitions(igv_cpp_extended_tests PRIVATE IGVCPP_IGV_DATA="${PROJECT_SOURCE_DIR}/igv-main/test/data")
+endif()
+add_test(NAME igv_cpp_extended_tests COMMAND igv_cpp_extended_tests)
+
 add_executable(igv_cpp_oracle conformance/cpp_oracle.cpp)
 target_link_libraries(igv_cpp_oracle PRIVATE igv::igv)
 target_compile_features(igv_cpp_oracle PRIVATE cxx_std_20)
@@ -45,9 +59,14 @@ if(Python3_Interpreter_FOUND AND EXISTS "${PROJECT_SOURCE_DIR}/igv-main/test/dat
     add_executable(igv_cpp_remote_tests test_remote.cpp)
     target_link_libraries(igv_cpp_remote_tests PRIVATE igv::igv)
     target_compile_features(igv_cpp_remote_tests PRIVATE cxx_std_20)
+    set(REMOTE_GENERATED_ARG "")
+    if(TARGET igv_cpp_test_indexes)
+        add_dependencies(igv_cpp_remote_tests igv_cpp_test_indexes)
+        set(REMOTE_GENERATED_ARG "${GENERATED_DIR}")
+    endif()
     add_test(
         NAME igv_cpp_remote_tests
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/http_range_test.py"
-                "$<TARGET_FILE:igv_cpp_remote_tests>" "${PROJECT_SOURCE_DIR}"
+                "$<TARGET_FILE:igv_cpp_remote_tests>" "${PROJECT_SOURCE_DIR}" ${REMOTE_GENERATED_ARG}
     )
 endif()

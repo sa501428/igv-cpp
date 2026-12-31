@@ -1,0 +1,6 @@
+#type=COPY_NUMBER
+ID	chrom	loc.start	loc.end	num.mark	seg.mean
+S1	1	1	1000	10	0.5
+S1	1	1001	2000	5	-0.25
+S2	1	1	1.5e3	8	NA
+S2	2	1	500	4	1.1

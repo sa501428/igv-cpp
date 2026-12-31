@@ -1,0 +1,4 @@
+@HD	VN:1.6
+@SQ	SN:chr1	LN:1000
+chr1	101	200	+	target1
+chr1	301	400	-	target2

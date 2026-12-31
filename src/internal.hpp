@@ -9,7 +9,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <initializer_list>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -18,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include <htslib/hfile.h>
 #include <htslib/hts.h>
 #include <htslib/kseq.h>
 #include <htslib/kstring.h>
@@ -78,17 +81,72 @@ private:
     return status >= 0;
 }
 
-[[nodiscard]] inline HtsFilePtr open_hts(const Resource& resource, const char* mode = "r") {
-    if (!resource.http_headers.empty()) {
-        throw Error(ErrorCode::unsupported_format,
-                    "custom HTTP headers are not supported by the current public-HTTP transport");
-    }
-    HtsFilePtr file(hts_open(resource.uri.c_str(), mode));
-    if (!file) {
-        throw Error(ErrorCode::io_error, "could not open resource: " + resource.uri);
-    }
-    return file;
-}
+struct HFileDeleter {
+    void operator()(hFILE* file) const noexcept;
+};
+using HFilePtr = std::unique_ptr<hFILE, HFileDeleter>;
+
+// Opens a URI with Resource::http_headers attached to HTTP(S) requests.
+[[nodiscard]] HFilePtr open_hfile(const Resource& resource);
+[[nodiscard]] HFilePtr open_hfile(const Resource& resource, const std::string& uri);
+[[nodiscard]] HtsFilePtr open_hts(const Resource& resource);
+
+// htslib fetches remote indexes itself, without custom headers. When a
+// resource has headers, this downloads its index (the explicit index_uri, or
+// the first of uri + each default suffix that exists) to a temporary file
+// that lives as long as this object. path() is null when htslib should find
+// the index itself.
+class IndexFile {
+public:
+    IndexFile(const Resource& resource, std::initializer_list<std::string_view> default_suffixes);
+    ~IndexFile();
+    IndexFile(const IndexFile&) = delete;
+    IndexFile& operator=(const IndexFile&) = delete;
+    [[nodiscard]] const char* path() const noexcept;
+
+private:
+    std::optional<std::string> explicit_;
+    std::optional<std::filesystem::path> temporary_;
+};
+
+// Maps query contig names to the names a file uses.
+class ContigResolver {
+public:
+    ContigResolver() = default;
+    ContigResolver(const std::vector<std::string>& names, const Resource& resource);
+    void add_aliases(const Resource& resource);
+    void add(const std::string& name);
+    [[nodiscard]] std::optional<std::string> resolve(std::string_view query) const;
+
+private:
+    std::map<std::string, std::string, std::less<>> exact_;
+    std::map<std::string, std::string, std::less<>> folded_;
+    std::map<std::string, std::string, std::less<>> aliases_;
+};
+
+// Overlap index over records held in memory: per contig, entries sorted by
+// start with a running maximum end, so a query is a binary search plus a scan
+// of the candidates.
+class IntervalIndex {
+public:
+    void add(const std::string& contig, std::int64_t start, std::int64_t end, std::uint32_t record);
+    void finish();
+    // Appends the matching record numbers, unique and in increasing order.
+    void query(const GenomicInterval& interval, std::vector<std::uint32_t>& records) const;
+    [[nodiscard]] std::vector<std::string> contigs() const;
+
+private:
+    struct Entry {
+        std::int64_t start;
+        std::int64_t end;
+        std::uint32_t record;
+    };
+    struct Contig {
+        std::vector<Entry> entries;
+        std::vector<std::int64_t> max_end;
+    };
+    std::map<std::string, Contig, std::less<>> contigs_;
+};
 
 [[nodiscard]] inline std::vector<std::string_view> split(std::string_view value, char delimiter) {
     std::vector<std::string_view> fields;
@@ -159,42 +217,15 @@ template <typename Integer>
 }
 
 [[nodiscard]] inline TbxPtr load_tabix(const Resource& resource) {
-    tbx_t* raw = tbx_index_load3(
-        resource.uri.c_str(), resource.index_uri ? resource.index_uri->c_str() : nullptr,
-        HTS_IDX_SILENT_FAIL);
+    // Only bgzipped files can be tabix-indexed; skip the index probe (which
+    // costs HTTP requests for remote files) for plain text.
+    std::string name = resource.uri.substr(0, resource.uri.find('?'));
+    if (!resource.index_uri && !name.ends_with(".gz") && !name.ends_with(".bgz") && !name.ends_with(".bgzf")) {
+        return nullptr;
+    }
+    const IndexFile index(resource, {".tbi", ".csi"});
+    tbx_t* raw = tbx_index_load3(resource.uri.c_str(), index.path(), HTS_IDX_SILENT_FAIL);
     return TbxPtr(raw);
-}
-
-template <typename Parse, typename Result>
-[[nodiscard]] std::vector<Result> query_text_records(
-    const Resource& resource,
-    const GenomicInterval& interval,
-    Parse&& parse_record) {
-    interval.validate();
-    std::vector<Result> results;
-    auto file = open_hts(resource);
-    auto tabix = load_tabix(resource);
-    KString line;
-
-    if (tabix) {
-        const int tid = tbx_name2id(tabix.get(), interval.contig.c_str());
-        if (tid < 0) return results;
-        HtsIteratorPtr iterator(tbx_itr_queryi(tabix.get(), tid, interval.start, interval.end));
-        if (!iterator) return results;
-        int status;
-        while ((status = tbx_itr_next(file.get(), tabix.get(), iterator.get(), line.get())) >= 0) {
-            auto parsed = parse_record(line.view());
-            if (parsed && parsed->interval.overlaps(interval)) results.emplace_back(std::move(*parsed));
-        }
-        if (status < -1) throw Error(ErrorCode::io_error, "failed reading indexed text resource");
-        return results;
-    }
-
-    while (next_text_line(file.get(), line)) {
-        auto parsed = parse_record(line.view());
-        if (parsed && parsed->interval.overlaps(interval)) results.emplace_back(std::move(*parsed));
-    }
-    return results;
 }
 
 template <typename Parse, typename Result>

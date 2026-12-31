@@ -23,7 +23,7 @@
 #include <htslib/hfile.h>
 #include <zlib.h>
 
-#include "internal.hpp"
+#include "summaries.hpp"
 
 namespace igv {
 namespace {
@@ -89,13 +89,7 @@ private:
 
 class RandomAccessFile {
 public:
-    explicit RandomAccessFile(const Resource& resource) {
-        if (!resource.http_headers.empty()) {
-            throw Error(ErrorCode::unsupported_format, "custom headers are not supported for big binary resources");
-        }
-        file_.reset(hopen(resource.uri.c_str(), "r"));
-        if (!file_) throw Error(ErrorCode::io_error, "could not open resource: " + resource.uri);
-    }
+    explicit RandomAccessFile(const Resource& resource) : file_(detail::open_hfile(resource)) {}
 
     std::vector<std::byte> read(std::uint64_t offset, std::size_t size) {
         if (offset > static_cast<std::uint64_t>(std::numeric_limits<off_t>::max())) {
@@ -115,10 +109,7 @@ public:
     }
 
 private:
-    struct Deleter {
-        void operator()(hFILE* file) const noexcept { if (file != nullptr) (void)hclose(file); }
-    };
-    std::unique_ptr<hFILE, Deleter> file_;
+    detail::HFilePtr file_;
 };
 
 struct Header {
@@ -132,7 +123,14 @@ struct Header {
     std::uint16_t field_count{};
     std::uint16_t defined_field_count{};
     std::uint64_t autosql_offset{};
+    std::uint64_t total_summary_offset{};
     std::uint32_t uncompress_buffer_size{};
+};
+
+struct ZoomLevel {
+    std::uint32_t reduction{};
+    std::uint64_t data_offset{};
+    std::uint64_t index_offset{};
 };
 
 struct RTreeItem {
@@ -164,6 +162,11 @@ public:
     explicit BigBinaryFile(Resource resource) : resource_(std::move(resource)), file_(resource_) {
         read_header();
         read_chromosome_tree();
+        std::vector<std::string> names;
+        for (const auto& [name, length] : chromosomes_by_id_) {
+            if (!name.empty()) names.push_back(name);
+        }
+        resolver_ = detail::ContigResolver(names, resource_);
         if (header_.autosql_offset != 0) read_autosql();
         read_rtree_header();
     }
@@ -173,6 +176,81 @@ public:
 
     std::vector<SignalValue> signal(const GenomicInterval& interval) {
         std::lock_guard lock(mutex_);
+        return signal_unlocked(interval);
+    }
+
+    std::vector<Feature> features(const GenomicInterval& interval) {
+        std::lock_guard lock(mutex_);
+        return features_unlocked(interval);
+    }
+
+    // Statistics per bin, from the coarsest zoom level whose resolution is at
+    // least twice as fine as a bin (as UCSC's bigWigSummary chooses), or from
+    // the full-resolution data when no zoom level is fine enough.
+    std::vector<SignalBin> summarize(const GenomicInterval& interval, std::size_t bins) {
+        auto result = detail::make_bins(interval, bins);
+        if (result.empty()) return result;
+        std::lock_guard lock(mutex_);
+        const auto chrom = chromosome_id(interval.contig);
+        if (!chrom) return result;
+        const auto bases_per_bin = (interval.end - interval.start) / static_cast<std::int64_t>(result.size());
+        const ZoomLevel* zoom = nullptr;
+        for (const auto& level : zoom_levels_) {
+            if (static_cast<std::int64_t>(level.reduction) * 2 <= bases_per_bin) zoom = &level;
+        }
+        if (zoom == nullptr) {
+            if (header_.bigwig) {
+                for (const auto& value : signal_unlocked(interval)) {
+                    detail::add_value(result, value.interval.start, value.interval.end, value.value);
+                }
+            } else {
+                detail::add_depth(result, features_unlocked(interval));
+            }
+            return result;
+        }
+        if (interval.end > std::numeric_limits<std::uint32_t>::max()) {
+            throw Error(ErrorCode::invalid_argument, "bigWig/bigBed coordinates exceed 32-bit format limits");
+        }
+        const auto root = rtree_root(zoom->index_offset);
+        std::vector<RTreeItem> items;
+        walk_rtree(root, *chrom, static_cast<std::uint32_t>(interval.start),
+                   static_cast<std::uint32_t>(interval.end), items);
+        for (const auto& item : items) {
+            const auto bytes = block(item);
+            Cursor cursor(bytes, header_.order);
+            while (cursor.remaining() >= 32) {
+                const auto record_chrom = cursor.read<std::uint32_t>();
+                const auto start = cursor.read<std::uint32_t>();
+                const auto end = cursor.read<std::uint32_t>();
+                SignalStatistics statistics;
+                statistics.covered_bases = cursor.read<std::uint32_t>();
+                statistics.minimum = cursor.read<float>();
+                statistics.maximum = cursor.read<float>();
+                statistics.sum = cursor.read<float>();
+                statistics.sum_squares = cursor.read<float>();
+                if (record_chrom != *chrom || statistics.covered_bases <= 0) continue;
+                detail::add_summary(result, start, end, statistics);
+            }
+        }
+        return result;
+    }
+
+    std::optional<SignalStatistics> total_summary() {
+        if (header_.total_summary_offset == 0) return std::nullopt;
+        std::lock_guard lock(mutex_);
+        const auto bytes = file_.read(header_.total_summary_offset, 40);
+        Cursor cursor(bytes, header_.order);
+        SignalStatistics statistics;
+        statistics.covered_bases = static_cast<double>(cursor.read<std::uint64_t>());
+        statistics.minimum = cursor.read<double>();
+        statistics.maximum = cursor.read<double>();
+        statistics.sum = cursor.read<double>();
+        statistics.sum_squares = cursor.read<double>();
+        return statistics;
+    }
+
+private:
+    std::vector<SignalValue> signal_unlocked(const GenomicInterval& interval) {
         const auto chrom = chromosome_id(interval.contig);
         if (!chrom) return {};
         const auto items = rtree_items(*chrom, interval);
@@ -184,8 +262,7 @@ public:
         return result;
     }
 
-    std::vector<Feature> features(const GenomicInterval& interval) {
-        std::lock_guard lock(mutex_);
+    std::vector<Feature> features_unlocked(const GenomicInterval& interval) {
         const auto chrom = chromosome_id(interval.contig);
         if (!chrom) return {};
         const auto items = rtree_items(*chrom, interval);
@@ -194,8 +271,11 @@ public:
         std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) {
             return a.interval.start < b.interval.start;
         });
+        detail::restore_contig_names(result, chromosomes_by_id_[*chrom].first, interval.contig);
         return result;
     }
+
+public:
 
     RecordBatch<SignalValue> signal_all(std::size_t max_records) {
         std::lock_guard lock(mutex_);
@@ -307,9 +387,23 @@ private:
         header_.field_count = cursor.read<std::uint16_t>();
         header_.defined_field_count = cursor.read<std::uint16_t>();
         header_.autosql_offset = cursor.read<std::uint64_t>();
-        (void)cursor.read<std::uint64_t>();
+        header_.total_summary_offset = cursor.read<std::uint64_t>();
         header_.uncompress_buffer_size = cursor.read<std::uint32_t>();
         (void)cursor.read<std::uint64_t>();
+
+        if (header_.zoom_levels == 0) return;
+        const auto zoom_bytes = file_.read(64, static_cast<std::size_t>(header_.zoom_levels) * 24);
+        Cursor zooms(zoom_bytes, header_.order);
+        for (std::uint16_t i = 0; i < header_.zoom_levels; ++i) {
+            ZoomLevel level;
+            level.reduction = zooms.read<std::uint32_t>();
+            (void)zooms.read<std::uint32_t>();
+            level.data_offset = zooms.read<std::uint64_t>();
+            level.index_offset = zooms.read<std::uint64_t>();
+            if (level.reduction > 0 && level.index_offset > 0) zoom_levels_.push_back(level);
+        }
+        std::sort(zoom_levels_.begin(), zoom_levels_.end(),
+                  [](const ZoomLevel& a, const ZoomLevel& b) { return a.reduction < b.reduction; });
     }
 
     void read_chromosome_tree() {
@@ -380,21 +474,17 @@ private:
     }
 
     void read_rtree_header() {
-        const auto bytes = file_.read(header_.full_index_offset, 48);
+        rtree_root_offset_ = rtree_root(header_.full_index_offset);
+    }
+
+    // Checks a cirTree header and returns the offset of its root node.
+    std::uint64_t rtree_root(std::uint64_t offset) {
+        const auto bytes = file_.read(offset, 4);
         Cursor cursor(bytes, header_.order);
         if (cursor.read<std::uint32_t>() != rptree_magic) {
             throw Error(ErrorCode::malformed_data, "invalid cirTree magic");
         }
-        (void)cursor.read<std::uint32_t>();
-        (void)cursor.read<std::uint64_t>();
-        (void)cursor.read<std::uint32_t>();
-        (void)cursor.read<std::uint32_t>();
-        (void)cursor.read<std::uint32_t>();
-        (void)cursor.read<std::uint32_t>();
-        (void)cursor.read<std::uint64_t>();
-        (void)cursor.read<std::uint32_t>();
-        (void)cursor.read<std::uint32_t>();
-        rtree_root_offset_ = header_.full_index_offset + 48;
+        return offset + 48;
     }
 
     RTreeNode read_rtree_node(std::uint64_t offset) {
@@ -446,10 +536,9 @@ private:
     }
 
     std::optional<std::uint32_t> chromosome_id(std::string_view name) const {
-        auto found = chromosome_ids_.find(name);
-        if (found != chromosome_ids_.end()) return found->second;
-        if (name.starts_with("chr")) found = chromosome_ids_.find(name.substr(3));
-        else found = chromosome_ids_.find("chr" + std::string(name));
+        const auto resolved = resolver_.resolve(name);
+        if (!resolved) return std::nullopt;
+        const auto found = chromosome_ids_.find(*resolved);
         return found == chromosome_ids_.end() ? std::nullopt : std::optional(found->second);
     }
 
@@ -582,6 +671,8 @@ private:
     std::string autosql_;
     std::vector<std::string> autosql_fields_;
     std::vector<std::string> header_lines_;
+    std::vector<ZoomLevel> zoom_levels_;
+    detail::ContigResolver resolver_;
     std::mutex mutex_;
 };
 
@@ -597,6 +688,10 @@ public:
     RecordBatch<SignalValue> read_all(std::size_t max_records) const override {
         return file_.signal_all(max_records);
     }
+    std::vector<SignalBin> summarize(const GenomicInterval& interval, std::size_t bins) const override {
+        return file_.summarize(interval, bins);
+    }
+    std::optional<SignalStatistics> total_summary() const override { return file_.total_summary(); }
 private:
     mutable BigBinaryFile file_;
 };
@@ -614,6 +709,10 @@ public:
     RecordBatch<Feature> read_all(std::size_t max_records) const override {
         return file_.features_all(max_records);
     }
+    std::vector<SignalBin> summarize(const GenomicInterval& interval, std::size_t bins) const override {
+        return file_.summarize(interval, bins);
+    }
+    std::optional<SignalStatistics> total_summary() const override { return file_.total_summary(); }
 private:
     mutable BigBinaryFile file_;
 };

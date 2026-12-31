@@ -30,6 +30,14 @@ enum class Format {
     paf,
     narrowpeak,
     broadpeak,
+    bedmethyl,
+    seg,
+    mutation,
+    gwas,
+    junctions,
+    interval_list,
+    eqtl,
+    repeatmasker,
 };
 
 [[nodiscard]] Format detect_format(const Resource& resource);

@@ -1,0 +1,10 @@
+##gff-version 3
+chr1	test	gene	100	900	.	+	.	ID=gene1;Name=GENE1
+chr1	test	mRNA	100	900	.	+	.	ID=tx1;Parent=gene1;Name=TX1;Note=alpha%3Bbeta
+chr1	test	exon	100	200	.	+	.	Parent=tx1
+chr1	test	CDS	150	200	.	+	0	Parent=tx1
+chr1	test	exon	400	500	.	+	.	Parent=tx1
+chr1	test	CDS	400	500	.	+	1	Parent=tx1
+chr1	test	exon	800	900	.	+	.	Parent=tx1
+chr1	test	CDS	800	850	.	+	2	Parent=tx1
+chr1	test	exon	1000	1100	.	-	.	Parent=orphan

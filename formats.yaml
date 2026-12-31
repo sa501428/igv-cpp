@@ -4,6 +4,7 @@ coordinate_system: zero_based_half_open
 transports:
   local: implemented
   public_http_https: implemented
+  http_headers: implemented  # every format except FASTA
   authenticated_cloud: excluded
 
 families:
@@ -29,6 +30,14 @@ families:
     - {format: genePred/refFlat, extensions: [genePred, genePredExt, refFlat], indexes: [tbi, csi], status: implemented}
     - {format: PSL/PSLX, extensions: [psl, pslx], indexes: [], status: implemented}
     - {format: PAF, extensions: [paf], indexes: [], status: implemented}
+    - {format: bedMethyl, extensions: [bedmethyl], indexes: [tbi, csi], status: implemented}
+    - {format: splice junctions, extensions: [junctions, junctions.bed], indexes: [tbi, csi], status: implemented}
+    - {format: Picard interval_list, extensions: [interval_list], indexes: [], status: implemented}
+    - {format: RepeatMasker, extensions: [rmask, repmask], indexes: [tbi, csi], status: implemented}
+    - {format: SEG, extensions: [seg, cbs], indexes: [], status: implemented}
+    - {format: MUT/MAF, extensions: [mut, maf, maf.annotated], indexes: [], status: implemented}
+    - {format: GWAS, extensions: [gwas, assoc, qassoc, logistic, linear], indexes: [], status: implemented}
+    - {format: eQTL, extensions: [eqtl], indexes: [], status: implemented}
   signal:
     - {format: Wiggle, extensions: [wig, wiggle], indexes: [], status: implemented}
     - {format: bedGraph, extensions: [bedGraph, bdg], indexes: [tbi, csi], status: implemented}

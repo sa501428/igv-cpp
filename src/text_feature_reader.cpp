@@ -7,10 +7,9 @@
 #include <utility>
 #include <vector>
 
-#include "internal.hpp"
+#include "feature_readers.hpp"
 
-namespace igv {
-namespace {
+namespace igv::detail {
 
 std::vector<std::string> read_header_lines(const Resource& resource) {
     auto file = detail::open_hts(resource);
@@ -107,13 +106,44 @@ std::optional<Feature> parse_cytoband_record(std::string_view line) {
     return feature;
 }
 
+int hex_digit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+std::string percent_decode(std::string_view value) {
+    std::string decoded;
+    decoded.reserve(value.size());
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        if (value[i] == '%' && i + 2 < value.size()) {
+            const int high = hex_digit(value[i + 1]);
+            const int low = hex_digit(value[i + 2]);
+            if (high >= 0 && low >= 0) {
+                decoded.push_back(static_cast<char>(high * 16 + low));
+                i += 2;
+                continue;
+            }
+        }
+        decoded.push_back(value[i]);
+    }
+    return decoded;
+}
+
 Attributes parse_gff_attributes(std::string_view value) {
     Attributes result;
     for (auto field : detail::split(value, ';')) {
         while (!field.empty() && field.front() == ' ') field.remove_prefix(1);
         if (field.empty()) continue;
         auto separator = field.find('=');
-        if (separator == std::string_view::npos) separator = field.find_first_of(" \t");
+        const auto space = field.find_first_of(" \t");
+        if (separator != std::string_view::npos && (space == std::string_view::npos || separator < space)) {
+            // GFF3: tag=value, with reserved characters percent-encoded.
+            result.emplace(percent_decode(field.substr(0, separator)), percent_decode(field.substr(separator + 1)));
+            continue;
+        }
+        separator = space;
         if (separator == std::string_view::npos) {
             result.emplace(std::string(field), "true");
             continue;
@@ -303,57 +333,56 @@ std::optional<Feature> parse_paf_record(std::string_view line) {
     return feature;
 }
 
-class TextFeatureReader final : public FeatureReader {
-public:
-    using Parser = std::optional<Feature> (*)(std::string_view);
+TextFeatureReader::TextFeatureReader(
+    Resource resource, LineParser<Feature> parser, std::vector<std::string> headers, bool allow_tabix)
+    : resource_(std::move(resource)),
+      parser_(std::move(parser)),
+      headers_(std::move(headers)),
+      source_(resource_, parser_, allow_tabix) {}
 
-    TextFeatureReader(Resource resource, Parser parser)
-        : resource_(std::move(resource)), parser_(parser), headers_(read_header_lines(resource_)) {}
+TextFeatureReader::TextFeatureReader(Resource resource, LineParser<Feature> parser, bool allow_tabix)
+    : TextFeatureReader(resource, std::move(parser), read_header_lines(resource), allow_tabix) {}
 
-    [[nodiscard]] const std::vector<std::string>& header_lines() const noexcept override { return headers_; }
+std::vector<Feature> TextFeatureReader::get(const GenomicInterval& interval) const {
+    return source_.query(interval);
+}
 
-    [[nodiscard]] std::vector<Feature> get(const GenomicInterval& interval) const override {
-        return detail::query_text_records<Parser, Feature>(resource_, interval, Parser{parser_});
-    }
+RecordBatch<Feature> TextFeatureReader::read_all(std::size_t max_records) const {
+    return read_text_records<const LineParser<Feature>&, Feature>(resource_, max_records, parser_);
+}
 
-    [[nodiscard]] RecordBatch<Feature> read_all(std::size_t max_records) const override {
-        return detail::read_text_records<Parser, Feature>(resource_, max_records, Parser{parser_});
-    }
+}  // namespace igv::detail
 
-private:
-    Resource resource_;
-    Parser parser_;
-    std::vector<std::string> headers_;
-};
+namespace igv {
 
-}  // namespace
+using detail::TextFeatureReader;
 
 std::unique_ptr<FeatureReader> open_bed(const Resource& resource) {
-    return std::make_unique<TextFeatureReader>(resource, &parse_bed_record);
+    return std::make_unique<TextFeatureReader>(resource, &detail::parse_bed_record);
 }
 
 std::unique_ptr<FeatureReader> open_cytoband(const Resource& resource) {
-    return std::make_unique<TextFeatureReader>(resource, &parse_cytoband_record);
+    return std::make_unique<TextFeatureReader>(resource, &detail::parse_cytoband_record);
 }
 
 std::unique_ptr<FeatureReader> open_gff(const Resource& resource) {
-    return std::make_unique<TextFeatureReader>(resource, &parse_gff_record);
+    return std::make_unique<TextFeatureReader>(resource, &detail::parse_gff_record);
 }
 
 std::unique_ptr<FeatureReader> open_peak(const Resource& resource) {
-    return std::make_unique<TextFeatureReader>(resource, &parse_peak_record);
+    return std::make_unique<TextFeatureReader>(resource, &detail::parse_peak_record);
 }
 
 std::unique_ptr<FeatureReader> open_genepred(const Resource& resource) {
-    return std::make_unique<TextFeatureReader>(resource, &parse_genepred_record);
+    return std::make_unique<TextFeatureReader>(resource, &detail::parse_genepred_record);
 }
 
 std::unique_ptr<FeatureReader> open_psl(const Resource& resource) {
-    return std::make_unique<TextFeatureReader>(resource, &parse_psl_record);
+    return std::make_unique<TextFeatureReader>(resource, &detail::parse_psl_record);
 }
 
 std::unique_ptr<FeatureReader> open_paf(const Resource& resource) {
-    return std::make_unique<TextFeatureReader>(resource, &parse_paf_record);
+    return std::make_unique<TextFeatureReader>(resource, &detail::parse_paf_record);
 }
 
 }  // namespace igv

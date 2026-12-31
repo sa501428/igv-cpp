@@ -1,5 +1,6 @@
 #include "igv/format.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstdint>
@@ -23,6 +24,8 @@ std::string normalized_name(const Resource& resource) {
             break;
         }
     }
+    // As IGV does, look through a trailing .txt (sample.seg.txt, cytoBand.txt).
+    if (name.ends_with(".txt") && name.size() > 4) name.resize(name.size() - 4);
     return name;
 }
 
@@ -50,6 +53,16 @@ Format from_name(std::string_view name) {
     if (is(name, "genepred") || is(name, "genepredext") || is(name, "refflat")) return Format::genepred;
     if (is(name, "psl") || is(name, "pslx")) return Format::psl;
     if (is(name, "paf")) return Format::paf;
+    if (is(name, "bedmethyl")) return Format::bedmethyl;
+    if (is(name, "seg") || is(name, "cbs")) return Format::seg;
+    if (is(name, "mut") || is(name, "maf.annotated")) return Format::mutation;
+    if (is(name, "gwas") || is(name, "logistic") || is(name, "linear") || is(name, "assoc") || is(name, "qassoc")) {
+        return Format::gwas;
+    }
+    if (is(name, "junctions") || name.ends_with("junctions.bed")) return Format::junctions;
+    if (is(name, "interval_list")) return Format::interval_list;
+    if (is(name, "eqtl")) return Format::eqtl;
+    if (is(name, "rmask") || is(name, "repmask")) return Format::repeatmasker;
     if (is(name, "narrowpeak")) return Format::narrowpeak;
     if (is(name, "broadpeak") || is(name, "gappedpeak")) return Format::broadpeak;
     if (is(name, "bed")) return Format::bed;
@@ -106,14 +119,37 @@ Format infer_text_format(const Resource& resource) {
     return Format::unknown;
 }
 
+// ".maf" is both the mutation annotation format and the multiple alignment
+// format; only the first is a genomics track IGV reads by position.
+Format infer_maf(const Resource& resource) {
+    auto file = detail::open_hts(resource);
+    detail::KString line;
+    while (detail::next_text_line(file.get(), line)) {
+        const auto value = line.view();
+        if (value.empty() || value.front() == '#') continue;
+        const auto fields = detail::split(value, '\t');
+        if (!fields.empty() && detail::lower(std::string(fields[0])) == "hugo_symbol") return Format::mutation;
+        const auto has = [&](std::string_view name) {
+            return std::find(fields.begin(), fields.end(), name) != fields.end();
+        };
+        if (has("build") && has("chr") && has("start") && has("end") && has("ref_allele") && has("alt_allele")) {
+            return Format::mutation;
+        }
+        return Format::unknown;
+    }
+    return Format::unknown;
+}
+
 }  // namespace
 
 Format detect_format(const Resource& resource) {
-    const auto named = from_name(normalized_name(resource));
-    if (named != Format::unknown || resource.format) return named;
+    const auto name = normalized_name(resource);
+    const auto named = from_name(name);
+    if (named != Format::unknown) return named;
+    if (is(name, "maf")) return resource.format ? Format::mutation : infer_maf(resource);
+    if (resource.format) return named;
 
-    std::unique_ptr<hFILE, decltype(&hclose)> file(hopen(resource.uri.c_str(), "r"), &hclose);
-    if (!file) throw Error(ErrorCode::io_error, "could not inspect resource: " + resource.uri);
+    auto file = detail::open_hfile(resource);
     std::array<unsigned char, 4> magic{};
     if (hread(file.get(), magic.data(), magic.size()) != static_cast<ssize_t>(magic.size())) {
         return Format::unknown;
@@ -151,6 +187,14 @@ std::string_view format_name(Format format) noexcept {
         case Format::paf: return "PAF";
         case Format::narrowpeak: return "narrowPeak";
         case Format::broadpeak: return "broadPeak/gappedPeak";
+        case Format::bedmethyl: return "bedMethyl";
+        case Format::seg: return "SEG";
+        case Format::mutation: return "MUT/MAF";
+        case Format::gwas: return "GWAS";
+        case Format::junctions: return "splice junctions";
+        case Format::interval_list: return "Picard interval_list";
+        case Format::eqtl: return "eQTL";
+        case Format::repeatmasker: return "RepeatMasker";
         case Format::unknown: return "unknown";
     }
     return "unknown";

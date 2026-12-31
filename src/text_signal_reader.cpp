@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "internal.hpp"
+#include "sources.hpp"
 
 namespace igv {
 namespace {
@@ -33,11 +33,11 @@ std::optional<SignalValue> parse_bedgraph_record(std::string_view line) {
 
 class BedGraphReader final : public SignalReader {
 public:
-    explicit BedGraphReader(Resource resource) : resource_(std::move(resource)) {}
+    explicit BedGraphReader(Resource resource)
+        : resource_(std::move(resource)), source_(resource_, &parse_bedgraph_record) {}
 
     [[nodiscard]] std::vector<SignalValue> get(const GenomicInterval& interval) const override {
-        return detail::query_text_records<decltype(&parse_bedgraph_record), SignalValue>(
-            resource_, interval, &parse_bedgraph_record);
+        return source_.query(interval);
     }
 
     [[nodiscard]] RecordBatch<SignalValue> read_all(std::size_t max_records) const override {
@@ -47,6 +47,7 @@ public:
 
 private:
     Resource resource_;
+    detail::TextSource<SignalValue> source_;
 };
 
 std::optional<std::string> directive_value(std::string_view line, std::string_view key) {
@@ -73,10 +74,12 @@ std::int64_t wig_sum(std::int64_t start, std::int64_t delta) {
 
 class WigReader final : public SignalReader {
 public:
-    explicit WigReader(Resource resource) : resource_(std::move(resource)) {}
+    explicit WigReader(Resource resource)
+        : resource_(std::move(resource)),
+          source_(resource_, [this] { return read(nullptr, std::numeric_limits<std::size_t>::max()).records; }) {}
 
     [[nodiscard]] std::vector<SignalValue> get(const GenomicInterval& interval) const override {
-        return read(&interval, std::numeric_limits<std::size_t>::max()).records;
+        return source_.query(interval);
     }
 
     [[nodiscard]] RecordBatch<SignalValue> read_all(std::size_t max_records) const override {
@@ -153,6 +156,7 @@ private:
     }
 
     Resource resource_;
+    detail::MemorySource<SignalValue> source_;
 };
 
 }  // namespace

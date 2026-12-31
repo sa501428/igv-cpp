@@ -47,6 +47,22 @@ AnyReader open_reader(const Resource& resource) {
         case Format::narrowpeak:
         case Format::broadpeak:
             return std::unique_ptr<FeatureReader>(open_peak(resource));
+        case Format::bedmethyl:
+            return std::unique_ptr<FeatureReader>(open_bedmethyl(resource));
+        case Format::seg:
+            return std::unique_ptr<FeatureReader>(open_seg(resource));
+        case Format::mutation:
+            return std::unique_ptr<FeatureReader>(open_mutations(resource));
+        case Format::gwas:
+            return std::unique_ptr<FeatureReader>(open_gwas(resource));
+        case Format::junctions:
+            return std::unique_ptr<FeatureReader>(open_junctions(resource));
+        case Format::interval_list:
+            return std::unique_ptr<FeatureReader>(open_interval_list(resource));
+        case Format::eqtl:
+            return std::unique_ptr<FeatureReader>(open_eqtl(resource));
+        case Format::repeatmasker:
+            return std::unique_ptr<FeatureReader>(open_repeatmasker(resource));
         case Format::unknown:
             break;
     }
