@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # The bigWig, bigBed, and 2bit tests read a few fixtures from IGV Java's
+  # test data. Pinned so CI does not change when upstream IGV does.
+  IGV_TEST_DATA_REF: 8a97a4a82a86480158c160688c7ecef826dbabc1
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (Release)
+            os: ubuntu-24.04
+            build_type: Release
+            sanitizers: 'OFF'
+          - name: macOS (Release)
+            os: macos-15
+            build_type: Release
+            sanitizers: 'OFF'
+          - name: Linux (ASan + UBSan)
+            os: ubuntu-24.04
+            build_type: Debug
+            sanitizers: 'ON'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch IGV test fixtures
+        uses: actions/checkout@v4
+        with:
+          repository: igvteam/igv
+          ref: ${{ env.IGV_TEST_DATA_REF }}
+          path: igv-main
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /test/data/wig/test_fixedStep.bigwig
+            /test/data/bed/Unigene.sample.nolong.bigbed
+            /test/data/bb/myBigBed2.bb
+            /test/data/twobit/foo.2bit
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libhts-dev zlib1g-dev pkg-config samtools tabix ninja-build
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install htslib samtools pkgconf ninja
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DIGVCPP_BUILD_TESTS=ON
+          -DIGVCPP_BUILD_BENCHMARKS=ON
+          -DIGVCPP_ENABLE_SANITIZERS=${{ matrix.sanitizers }}
+
+      - name: Check that no tests were silently skipped
+        run: |
+          # Tests that need samtools/bgzip/tabix or the IGV fixtures are
+          # dropped at configure time when those are missing.
+          if grep -E '^(SAMTOOLS|BGZIP|TABIX)_EXECUTABLE:[A-Z]+=.*NOTFOUND' build/CMakeCache.txt; then
+            echo "::error::samtools, bgzip, or tabix was not found"
+            exit 1
+          fi
+          ctest --test-dir build -N | grep -q igv_cpp_remote_tests || {
+            echo "::error::igv_cpp_remote_tests was not configured (IGV fixtures or Python missing)"
+            exit 1
+          }
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        env:
+          # UBSan only reports by default; make findings fail the test.
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Install
+        if: matrix.sanitizers == 'OFF'
+        run: cmake --install build --prefix "${{ runner.temp }}/igv-cpp-install"
+
+      - name: Build and run package consumer
+        if: matrix.sanitizers == 'OFF'
+        run: |
+          cmake -S tests/package_consumer -B build-consumer -G Ninja \
+            -DCMAKE_PREFIX_PATH="${{ runner.temp }}/igv-cpp-install"
+          cmake --build build-consumer
+          ./build-consumer/consumer

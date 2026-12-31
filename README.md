@@ -52,6 +52,34 @@ The detailed [testing guide](TESTING.md) covers unit and sanitizer runs, C++ ver
 
 Consumers can use `find_package(igv-cpp CONFIG REQUIRED)` and link `igv::igv`.
 
+To build against a tagged release without installing it first, fetch its source archive. An installed igv-cpp of a compatible version is used instead when CMake finds one:
+
+```cmake
+include(FetchContent)
+set(IGVCPP_BUILD_TESTS OFF)
+FetchContent_Declare(igv-cpp
+    URL https://github.com/sa501428/igv-cpp/releases/download/v0.1.0/igv-cpp-0.1.0.tar.gz
+    URL_HASH SHA256=<from igv-cpp-0.1.0.tar.gz.sha256>
+    FIND_PACKAGE_ARGS 0.1 CONFIG)
+FetchContent_MakeAvailable(igv-cpp)
+target_link_libraries(my_app PRIVATE igv::igv)
+```
+
+Pass `-DFETCHCONTENT_SOURCE_DIR_IGV-CPP=/path/to/igv-cpp` to build against a local checkout instead.
+
+## Continuous integration and releases
+
+[CI](.github/workflows/ci.yml) builds and tests every push to `main` and every pull request on Linux and macOS, runs the tests again under AddressSanitizer and UndefinedBehaviorSanitizer, and checks that an installed copy works through `find_package` ([tests/package_consumer](tests/package_consumer)). It fetches the few IGV Java test files the bigWig, bigBed, and 2bit tests read from a pinned commit of [igvteam/igv](https://github.com/igvteam/igv).
+
+To release, set `project(igv_cpp VERSION x.y.z)` in `CMakeLists.txt`, merge it, then push a matching tag:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The [release workflow](.github/workflows/release.yml) checks the tag against that version, runs CI, and publishes a GitHub release with `igv-cpp-x.y.z.tar.gz` and its SHA-256. The installed package accepts requests for any version with the same major number, so raise the major version for incompatible API changes. Tags with a suffix such as `v0.2.0-rc1` become prereleases.
+
 ## Scope
 
 IGV sessions, preferences, rendering, cloud-provider authentication, and IGV-specific legacy formats are intentionally excluded. The remaining commonly used annotation and interaction formats are tracked in [formats.yaml](formats.yaml).
