@@ -55,3 +55,9 @@ Consumers can use `find_package(igv-cpp CONFIG REQUIRED)` and link `igv::igv`.
 ## Scope
 
 IGV sessions, preferences, rendering, cloud-provider authentication, and IGV-specific legacy formats are intentionally excluded. The remaining commonly used annotation and interaction formats are tracked in [formats.yaml](formats.yaml).
+
+### TDF and IBF signal tracks
+
+Use `igv::open_tdf` from `<igv/tdf.hpp>` for multi-track files. `metadata()` lists the tracks,
+window functions, and dataset names. `tile_width()` and `read_tiles()` expose the stored
+raw or precomputed data without applying a viewer-specific zoom or display policy.

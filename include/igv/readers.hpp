@@ -9,6 +9,7 @@
 
 #include "igv/records.hpp"
 #include "igv/resource.hpp"
+#include "igv/tdf.hpp"
 
 namespace igv {
 
@@ -88,7 +89,8 @@ using AnyReader = std::variant<
     std::unique_ptr<SignalReader>,
     std::unique_ptr<InteractionReader>,
     std::unique_ptr<AlignmentReader>,
-    std::unique_ptr<VariantReader>>;
+    std::unique_ptr<VariantReader>,
+    std::unique_ptr<TdfReader>>;
 
 [[nodiscard]] AnyReader open_reader(const Resource& resource);
 

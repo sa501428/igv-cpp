@@ -14,7 +14,14 @@
 namespace igv {
 namespace {
 
+std::string_view trim_signal(std::string_view line) {
+    while (!line.empty() && static_cast<unsigned char>(line.front()) <= ' ') line.remove_prefix(1);
+    while (!line.empty() && static_cast<unsigned char>(line.back()) <= ' ') line.remove_suffix(1);
+    return line;
+}
+
 std::optional<SignalValue> parse_bedgraph_record(std::string_view line) {
+    line = trim_signal(line);
     if (line.empty() || line.front() == '#' || line.starts_with("track") || line.starts_with("browser")) {
         return std::nullopt;
     }
@@ -23,10 +30,10 @@ std::optional<SignalValue> parse_bedgraph_record(std::string_view line) {
         throw Error(ErrorCode::malformed_data, "bedGraph record requires four tab-separated columns");
     }
     SignalValue signal{{
-        std::string(fields[0]),
-        detail::parse_integer<std::int64_t>(fields[1], "chromStart"),
-        detail::parse_integer<std::int64_t>(fields[2], "chromEnd")},
-        detail::parse_double(fields[3], "value")};
+        std::string(trim_signal(fields[0])),
+        detail::parse_integer<std::int64_t>(trim_signal(fields[1]), "chromStart"),
+        detail::parse_integer<std::int64_t>(trim_signal(fields[2]), "chromEnd")},
+        detail::parse_double(trim_signal(fields[3]), "value")};
     signal.interval.validate();
     return signal;
 }
@@ -41,8 +48,15 @@ public:
     }
 
     [[nodiscard]] RecordBatch<SignalValue> read_all(std::size_t max_records) const override {
-        return detail::read_text_records<decltype(&parse_bedgraph_record), SignalValue>(
-            resource_, max_records, &parse_bedgraph_record);
+        std::vector<std::string> headers;
+        const auto read = [&](std::string_view line) {
+            line = trim_signal(line);
+            if (line.starts_with("track")) headers.emplace_back(line);
+            return parse_bedgraph_record(line);
+        };
+        auto batch = detail::read_text_records<decltype(read)&, SignalValue>(resource_, max_records, read);
+        batch.header_lines = std::move(headers);
+        return batch;
     }
 
 private:
@@ -98,8 +112,13 @@ private:
         std::int64_t next_start = 0;
 
         while (detail::next_text_line(file.get(), line)) {
-            const auto value = line.view();
-            if (value.empty() || value.front() == '#' || value.starts_with("track") || value.starts_with("browser")) {
+            const auto value = trim_signal(line.view());
+            if (value.starts_with("track")) {
+                batch.header_lines.emplace_back(value);
+                mode = Mode::bedgraph;
+                continue;
+            }
+            if (value.empty() || value.front() == '#' || value.starts_with("browser")) {
                 continue;
             }
             if (value.starts_with("variableStep")) {
@@ -136,8 +155,8 @@ private:
             } else if (mode == Mode::variable) {
                 const auto fields = detail::split_columns(value);
                 if (fields.size() < 2) throw Error(ErrorCode::malformed_data, "variableStep record requires position and value");
-                const auto start = positive_wig_integer(fields[0], "position") - 1;
-                signal = {{contig, start, wig_sum(start, span)}, detail::parse_double(fields[1], "value")};
+                const auto start = positive_wig_integer(trim_signal(fields[0]), "position") - 1;
+                signal = {{contig, start, wig_sum(start, span)}, detail::parse_double(trim_signal(fields[1]), "value")};
             } else {
                 signal = {{contig, next_start, wig_sum(next_start, span)}, detail::parse_double(value, "value")};
                 next_start = wig_sum(next_start, step);

@@ -23,6 +23,7 @@
 #include <htslib/hfile.h>
 #include <zlib.h>
 
+#include "binary_io.hpp"
 #include "internal.hpp"
 
 namespace igv {
@@ -33,93 +34,9 @@ constexpr std::uint32_t bigbed_magic = 0x8789F2EBU;
 constexpr std::uint32_t bptree_magic = 0x78CA8C91U;
 constexpr std::uint32_t rptree_magic = 0x2468ACE0U;
 
-enum class ByteOrder { little, big };
-
-class Cursor {
-public:
-    Cursor(std::span<const std::byte> data, ByteOrder order) : data_(data), order_(order) {}
-
-    template <typename T>
-    T read() {
-        static_assert(std::is_trivially_copyable_v<T>);
-        if (position_ + sizeof(T) > data_.size()) truncated();
-        T value{};
-        std::memcpy(&value, data_.data() + position_, sizeof(T));
-        position_ += sizeof(T);
-        if constexpr (sizeof(T) > 1) {
-            if ((order_ == ByteOrder::little) != (std::endian::native == std::endian::little)) {
-                auto bytes = std::bit_cast<std::array<std::byte, sizeof(T)>>(value);
-                std::reverse(bytes.begin(), bytes.end());
-                value = std::bit_cast<T>(bytes);
-            }
-        }
-        return value;
-    }
-
-    std::string fixed_string(std::size_t size) {
-        if (position_ + size > data_.size()) truncated();
-        const auto* chars = reinterpret_cast<const char*>(data_.data() + position_);
-        std::size_t length = 0;
-        while (length < size && chars[length] != '\0') ++length;
-        position_ += size;
-        return std::string(chars, length);
-    }
-
-    std::string c_string() {
-        const auto begin = position_;
-        while (position_ < data_.size() && data_[position_] != std::byte{0}) ++position_;
-        if (position_ == data_.size()) truncated();
-        const auto* chars = reinterpret_cast<const char*>(data_.data() + begin);
-        std::string value(chars, position_ - begin);
-        ++position_;
-        return value;
-    }
-
-    [[nodiscard]] std::size_t remaining() const noexcept { return data_.size() - position_; }
-
-private:
-    [[noreturn]] static void truncated() {
-        throw Error(ErrorCode::malformed_data, "truncated bigWig/bigBed structure");
-    }
-
-    std::span<const std::byte> data_;
-    ByteOrder order_;
-    std::size_t position_{};
-};
-
-class RandomAccessFile {
-public:
-    explicit RandomAccessFile(const Resource& resource) {
-        if (!resource.http_headers.empty()) {
-            throw Error(ErrorCode::unsupported_format, "custom headers are not supported for big binary resources");
-        }
-        file_.reset(hopen(resource.uri.c_str(), "r"));
-        if (!file_) throw Error(ErrorCode::io_error, "could not open resource: " + resource.uri);
-    }
-
-    std::vector<std::byte> read(std::uint64_t offset, std::size_t size) {
-        if (offset > static_cast<std::uint64_t>(std::numeric_limits<off_t>::max())) {
-            throw Error(ErrorCode::io_error, "big binary offset exceeds platform limits");
-        }
-        if (hseek(file_.get(), static_cast<off_t>(offset), SEEK_SET) < 0) {
-            throw Error(ErrorCode::io_error, "could not seek in big binary resource");
-        }
-        std::vector<std::byte> result(size);
-        std::size_t completed = 0;
-        while (completed < size) {
-            const auto count = hread(file_.get(), result.data() + completed, size - completed);
-            if (count <= 0) throw Error(ErrorCode::io_error, "short read in big binary resource");
-            completed += static_cast<std::size_t>(count);
-        }
-        return result;
-    }
-
-private:
-    struct Deleter {
-        void operator()(hFILE* file) const noexcept { if (file != nullptr) (void)hclose(file); }
-    };
-    std::unique_ptr<hFILE, Deleter> file_;
-};
+using detail::ByteOrder;
+using detail::Cursor;
+using detail::RandomAccessFile;
 
 struct Header {
     bool bigwig{};

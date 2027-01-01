@@ -28,6 +28,8 @@ AnyReader open_reader(const Resource& resource) {
             return std::unique_ptr<SignalReader>(open_bedgraph(resource));
         case Format::wig:
             return std::unique_ptr<SignalReader>(open_wig(resource));
+        case Format::tdf:
+            return open_tdf(resource);
         case Format::bigwig:
             return std::unique_ptr<SignalReader>(open_bigwig(resource));
         case Format::bigbed:

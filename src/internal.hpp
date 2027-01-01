@@ -85,7 +85,8 @@ private:
     }
     HtsFilePtr file(hts_open(resource.uri.c_str(), mode));
     if (!file) {
-        throw Error(ErrorCode::io_error, "could not open resource: " + resource.uri);
+        const auto code = errno == ENOENT ? ErrorCode::not_found : ErrorCode::io_error;
+        throw Error(code, "could not open resource: " + resource.uri);
     }
     return file;
 }

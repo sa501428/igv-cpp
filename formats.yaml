@@ -30,6 +30,7 @@ families:
     - {format: PSL/PSLX, extensions: [psl, pslx], indexes: [], status: implemented}
     - {format: PAF, extensions: [paf], indexes: [], status: implemented}
   signal:
+    - {format: TDF/IBF, extensions: [tdf, ibf], indexes: [], status: implemented}
     - {format: Wiggle, extensions: [wig, wiggle], indexes: [], status: implemented}
     - {format: bedGraph, extensions: [bedGraph, bdg], indexes: [tbi, csi], status: implemented}
     - {format: bigWig, extensions: [bw, bigWig], indexes: [embedded], status: implemented}
@@ -38,7 +39,7 @@ families:
     - {format: UCSC interact, extensions: [interact], indexes: [], status: implemented}
 
 excluded:
-  - IGV TDF/IBF and EWig
+  - EWig
   - IGV CN/XCN/LOH datasets
   - legacy Gerald/aligned/BEDZ alignments
   - IGV session and UI files

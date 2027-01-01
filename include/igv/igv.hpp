@@ -7,4 +7,5 @@
 #include "igv/readers.hpp"
 #include "igv/records.hpp"
 #include "igv/resource.hpp"
+#include "igv/tdf.hpp"
 

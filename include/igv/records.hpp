@@ -18,6 +18,7 @@ struct RecordBatch {
     std::vector<Record> records;
     bool truncated = false;
     std::size_t skipped_records = 0;
+    std::vector<std::string> header_lines;
 };
 
 using Attributes = std::map<std::string, std::string, std::less<>>;

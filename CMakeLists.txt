@@ -23,6 +23,7 @@ add_library(igv_cpp
     src/hts_variant_reader.cpp
     src/interaction_reader.cpp
     src/reader_factory.cpp
+    src/tdf_reader.cpp
     src/text_feature_reader.cpp
     src/text_signal_reader.cpp
     src/twobit_reader.cpp

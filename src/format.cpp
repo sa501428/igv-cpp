@@ -40,6 +40,7 @@ Format from_name(std::string_view name) {
     if (is(name, "bcf")) return Format::bcf;
     if (is(name, "bedgraph") || is(name, "bdg")) return Format::bedgraph;
     if (is(name, "wig") || is(name, "wiggle")) return Format::wig;
+    if (is(name, "tdf") || is(name, "ibf")) return Format::tdf;
     if (is(name, "bw") || is(name, "bigwig")) return Format::bigwig;
     if (is(name, "bb") || is(name, "bigbed")) return Format::bigbed;
     if (is(name, "cytoband") || is(name, "cytobandideogram")) return Format::cytoband;
@@ -118,6 +119,7 @@ Format detect_format(const Resource& resource) {
     if (hread(file.get(), magic.data(), magic.size()) != static_cast<ssize_t>(magic.size())) {
         return Format::unknown;
     }
+    if (std::memcmp(magic.data(), "TDF", 3) == 0 || std::memcmp(magic.data(), "IBF", 3) == 0) return Format::tdf;
     if (std::memcmp(magic.data(), "CRAM", 4) == 0) return Format::cram;
     if (std::memcmp(magic.data(), "BCF", 3) == 0) return Format::bcf;
     const auto value = read_u32(magic);
@@ -139,6 +141,7 @@ std::string_view format_name(Format format) noexcept {
         case Format::bed: return "BED";
         case Format::bedgraph: return "bedGraph";
         case Format::wig: return "Wiggle";
+        case Format::tdf: return "TDF/IBF";
         case Format::bigwig: return "bigWig";
         case Format::bigbed: return "bigBed";
         case Format::cytoband: return "UCSC cytoband";

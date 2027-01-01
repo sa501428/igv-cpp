@@ -98,7 +98,9 @@ void test_signals() {
     const auto bedgraph = igv::open_bedgraph({path("signal.bedgraph")});
     CHECK(bedgraph->get({"chr1", 2, 4}).size() == 2);
     CHECK(bedgraph->get({"chr1", 6, 7})[0].value == 2.5);
-    CHECK(bedgraph->read_all().records.size() == 3);
+    const auto bedgraph_records = bedgraph->read_all();
+    CHECK(bedgraph_records.records.size() == 3);
+    CHECK(bedgraph_records.header_lines == std::vector<std::string>{"track type=bedGraph"});
 
     const auto wig = igv::open_wig({path("signal.wig")});
     const auto chr1 = wig->get({"chr1", 0, 10});
@@ -107,7 +109,9 @@ void test_signals() {
     CHECK(chr1[0].interval.start == 1);
     CHECK(chr2.size() == 2);
     CHECK(chr2[1].interval.start == 2);
-    CHECK(wig->read_all().records.size() == 4);
+    const auto wig_records = wig->read_all();
+    CHECK(wig_records.records.size() == 4);
+    CHECK(wig_records.header_lines == std::vector<std::string>{"track type=wiggle_0"});
 }
 
 void test_review_regressions() {
@@ -140,8 +144,12 @@ void test_review_regressions() {
         catch (const igv::Error& error) { rejected = error.code() == igv::ErrorCode::malformed_data; }
         CHECK(rejected);
     }
+    { std::ofstream file(wig_path); file << "track type=wiggle_0\n  \t\nfixedStep chrom=chr1 start=1 step=1\n  2 \n \t\n3\n"; }
+    const auto spaced = igv::open_wig({wig_path})->read_all();
+    CHECK(spaced.records.size() == 2);
+    CHECK(spaced.records[1].interval.start == 1 && spaced.records[1].value == 3);
     const auto bg_path = (dir / "empty.bedgraph").string();
-    { std::ofstream file(bg_path); file << "chr1\t0\t10\t\nchr1\t10\t20\t2\n"; }
+    { std::ofstream file(bg_path); file << "  \t\nchr1\t0\t10\t\nchr1\t10\t20\t2\n"; }
     const auto batch = igv::open_bedgraph({bg_path})->read_all();
     CHECK(batch.records.size() == 1);
     CHECK(batch.skipped_records == 1);

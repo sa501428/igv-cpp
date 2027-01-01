@@ -30,6 +30,7 @@ enum class Format {
     paf,
     narrowpeak,
     broadpeak,
+    tdf,
 };
 
 [[nodiscard]] Format detect_format(const Resource& resource);

@@ -72,7 +72,7 @@ std::vector<std::string> query_lines(igv::AnyReader& reader, const igv::GenomicI
                 line << ",\"strand\":" << json_string(std::string(1, strand_char(record.strand))) << '}';
                 lines.push_back(line.str());
             }
-        } else if constexpr (std::is_same_v<Reader, igv::SignalReader>) {
+        } else if constexpr (std::is_same_v<Reader, igv::SignalReader> || std::is_same_v<Reader, igv::TdfReader>) {
             for (const auto& record : typed_reader->get(interval)) {
                 std::ostringstream line;
                 line << std::setprecision(12)

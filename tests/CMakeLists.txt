@@ -51,3 +51,8 @@ if(Python3_Interpreter_FOUND AND EXISTS "${PROJECT_SOURCE_DIR}/igv-main/test/dat
                 "$<TARGET_FILE:igv_cpp_remote_tests>" "${PROJECT_SOURCE_DIR}"
     )
 endif()
+
+add_executable(igv_cpp_tdf_tests test_tdf.cpp)
+target_link_libraries(igv_cpp_tdf_tests PRIVATE igv::igv ZLIB::ZLIB)
+target_compile_features(igv_cpp_tdf_tests PRIVATE cxx_std_20)
+add_test(NAME igv_cpp_tdf_tests COMMAND igv_cpp_tdf_tests "${CMAKE_CURRENT_BINARY_DIR}")
